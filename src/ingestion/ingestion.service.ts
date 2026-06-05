@@ -1,0 +1,188 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { parse as parseCsv } from 'csv-parse/sync';
+import * as XLSX from 'xlsx';
+
+import { REQUIRED_COLUMNS } from '../common/constants/data-schema';
+import {
+  AuthenticatedUser,
+  CanonicalOrderRecord,
+  DatasetValidationResult,
+  OrderPreview,
+  UploadManifestEntry,
+} from '../common/types/contracts';
+import { buildDatasetCoverage, getOrderAvailability, getOrderCompleteness } from '../common/utils/coverage';
+import { parseDatasetFilename } from '../common/utils/filename';
+import { OrdersRepository } from '../database/orders.repository';
+import { UploadsRepository } from '../database/uploads.repository';
+
+type RawRow = Record<string, unknown>;
+
+@Injectable()
+export class IngestionService {
+  constructor(
+    private readonly ordersRepository: OrdersRepository,
+    private readonly uploadsRepository: UploadsRepository,
+  ) {}
+
+  async ingestFile(
+    file: Express.Multer.File,
+    user: AuthenticatedUser,
+  ): Promise<DatasetValidationResult> {
+    const filenameInfo = parseDatasetFilename(file.originalname);
+    const rows = this.parseRows(file);
+
+    if (rows.length === 0) {
+      throw new BadRequestException('The uploaded file does not contain rows');
+    }
+
+    const fileColumns = Object.keys(rows[0]);
+    const requiredColumns = REQUIRED_COLUMNS.map((column) => ({
+      column,
+      present: fileColumns.includes(column),
+    }));
+
+    const missingColumns = requiredColumns.filter((item) => !item.present).map((item) => item.column);
+    if (missingColumns.length > 0) {
+      throw new BadRequestException(`Missing required columns: ${missingColumns.join(', ')}`);
+    }
+
+    const acceptedRecords: CanonicalOrderRecord[] = [];
+    const warnings: string[] = [];
+    const errors: string[] = [];
+    const uploadId = crypto.randomUUID();
+
+    rows.forEach((row, index) => {
+      const record = this.normalizeRow(row);
+      if (!record.orderId) {
+        errors.push(`Row ${index + 2}: missing Order Id`);
+        return;
+      }
+      acceptedRecords.push(record);
+    });
+
+    if (!filenameInfo.isValid) {
+      warnings.push(
+        'Filename does not match the required pattern: dataset_YYYY.csv or dataset_YYYY-MM.xlsx',
+      );
+    }
+
+    const upsertSummary = this.ordersRepository.upsertMany(acceptedRecords, uploadId);
+    const mergedRecords = this.ordersRepository.findAll();
+    const coverage = buildDatasetCoverage(mergedRecords);
+
+    const result: DatasetValidationResult = {
+      uploadId,
+      filename: file.originalname,
+      detectedPeriod: filenameInfo.detectedPeriod,
+      filenameValid: filenameInfo.isValid,
+      totalRows: rows.length,
+      acceptedRows: acceptedRecords.length,
+      rejectedRows: rows.length - acceptedRecords.length,
+      insertedRows: upsertSummary.insertedRows,
+      updatedRows: upsertSummary.updatedRows,
+      duplicateRows: upsertSummary.duplicateRows,
+      requiredColumns,
+      warnings,
+      errors,
+      coverage,
+      previewRows: acceptedRecords.slice(0, 5).map((record) => this.toPreview(record)),
+    };
+
+    const manifestEntry: UploadManifestEntry = {
+      id: uploadId,
+      filename: file.originalname,
+      detectedPeriod: filenameInfo.detectedPeriod,
+      uploadedBy: user.preferredUsername ?? user.email ?? user.sub,
+      uploadedAt: new Date().toISOString(),
+      totalRows: result.totalRows,
+      acceptedRows: result.acceptedRows,
+      rejectedRows: result.rejectedRows,
+      insertedRows: result.insertedRows,
+      updatedRows: result.updatedRows,
+      duplicateRows: result.duplicateRows,
+      warnings,
+      errors,
+      coverage,
+    };
+
+    this.uploadsRepository.create(manifestEntry);
+
+    return result;
+  }
+
+  private parseRows(file: Express.Multer.File): RawRow[] {
+    const lowerName = file.originalname.toLowerCase();
+
+    if (lowerName.endsWith('.csv')) {
+      return parseCsv(file.buffer.toString('utf8'), {
+        columns: true,
+        skip_empty_lines: true,
+        bom: true,
+      }) as RawRow[];
+    }
+
+    if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
+      const workbook = XLSX.read(file.buffer, { type: 'buffer' });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      return XLSX.utils.sheet_to_json(sheet, { defval: null }) as RawRow[];
+    }
+
+    throw new BadRequestException('Unsupported file type');
+  }
+
+  private normalizeRow(row: RawRow): CanonicalOrderRecord {
+    return {
+      orderId: this.toStringValue(row['Order Id']) ?? '',
+      customerId: this.toStringValue(row['Customer Id']),
+      orderDate: this.toDateValue(row['Order Date']),
+      shippingDate: this.toDateValue(row['Shipping Date']),
+      daysShippingReal: this.toNumberValue(row['Days for shipping (real)']),
+      daysShipmentScheduled: this.toNumberValue(row['Days for shipment (scheduled)']),
+      shippingMode: this.toStringValue(row['Shipping Mode']),
+      orderRegion: this.toStringValue(row['Order Region']),
+      market: this.toStringValue(row['Market']),
+      categoryName: this.toStringValue(row['Category Name']),
+      sales: this.toNumberValue(row['Sales']),
+      benefitPerOrder: this.toNumberValue(row['Benefit per order']),
+      orderProfitPerOrder: this.toNumberValue(row['Order Profit Per Order']),
+      lateDeliveryRisk: this.toNumberValue(row['Late_delivery_risk']),
+      customerSegment: this.toStringValue(row['Customer Segment']),
+    };
+  }
+
+  private toPreview(record: CanonicalOrderRecord): OrderPreview {
+    return {
+      ...record,
+      completeness: getOrderCompleteness(record),
+      availability: getOrderAvailability(record),
+    };
+  }
+
+  private toStringValue(value: unknown): string | null {
+    if (value === null || value === undefined || value === '') {
+      return null;
+    }
+    return String(value).trim();
+  }
+
+  private toDateValue(value: unknown): string | null {
+    const text = this.toStringValue(value);
+    if (!text) {
+      return null;
+    }
+    const parsed = new Date(text);
+    if (Number.isNaN(parsed.getTime())) {
+      return text;
+    }
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  private toNumberValue(value: unknown): number | null {
+    if (value === null || value === undefined || value === '') {
+      return null;
+    }
+
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+}

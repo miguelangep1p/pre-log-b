@@ -1,0 +1,116 @@
+import { AnalyticsService } from './analytics.service';
+import { CanonicalOrderRecord } from '../common/types/contracts';
+
+const orders: CanonicalOrderRecord[] = [
+  {
+    orderId: 'ORD-1',
+    customerId: 'C-1',
+    orderDate: '2025-01-01',
+    shippingDate: '2025-01-04',
+    daysShippingReal: 5,
+    daysShipmentScheduled: 1,
+    shippingMode: 'Standard',
+    orderRegion: 'LATAM',
+    market: 'LATAM',
+    categoryName: 'Technology',
+    sales: 500,
+    benefitPerOrder: 150,
+    orderProfitPerOrder: 110,
+    lateDeliveryRisk: 1,
+    customerSegment: 'Consumer',
+  },
+  {
+    orderId: 'ORD-2',
+    customerId: 'C-1',
+    orderDate: '2025-01-02',
+    shippingDate: '2025-01-05',
+    daysShippingReal: 2,
+    daysShipmentScheduled: 2,
+    shippingMode: 'Same Day',
+    orderRegion: 'Europe',
+    market: 'Europe',
+    categoryName: 'Furniture',
+    sales: 400,
+    benefitPerOrder: 40,
+    orderProfitPerOrder: 20,
+    lateDeliveryRisk: 0,
+    customerSegment: 'Consumer',
+  },
+  {
+    orderId: 'ORD-3',
+    customerId: 'C-2',
+    orderDate: '2025-01-03',
+    shippingDate: '2025-01-06',
+    daysShippingReal: 4,
+    daysShipmentScheduled: 3,
+    shippingMode: 'Standard',
+    orderRegion: 'LATAM',
+    market: 'LATAM',
+    categoryName: 'Office Supplies',
+    sales: 200,
+    benefitPerOrder: 30,
+    orderProfitPerOrder: 10,
+    lateDeliveryRisk: 1,
+    customerSegment: 'Corporate',
+  },
+  {
+    orderId: 'ORD-4',
+    customerId: 'C-3',
+    orderDate: '2025-01-04',
+    shippingDate: '2025-01-08',
+    daysShippingReal: 3,
+    daysShipmentScheduled: 3,
+    shippingMode: 'Standard',
+    orderRegion: 'USCA',
+    market: 'USCA',
+    categoryName: 'Furniture',
+    sales: 150,
+    benefitPerOrder: 15,
+    orderProfitPerOrder: 5,
+    lateDeliveryRisk: 0,
+    customerSegment: 'Home Office',
+  },
+  {
+    orderId: 'ORD-5',
+    customerId: 'C-4',
+    orderDate: '2025-01-05',
+    shippingDate: '2025-01-09',
+    daysShippingReal: 4,
+    daysShipmentScheduled: 4,
+    shippingMode: 'Second Class',
+    orderRegion: 'Africa',
+    market: 'Africa',
+    categoryName: 'Office Supplies',
+    sales: 180,
+    benefitPerOrder: 18,
+    orderProfitPerOrder: 8,
+    lateDeliveryRisk: 0,
+    customerSegment: 'Consumer',
+  },
+];
+
+describe('AnalyticsService', () => {
+  const service = new AnalyticsService({
+    findAll: () => orders,
+  } as never);
+
+  it('computes late delivery summary', () => {
+    const result = service.getLateDelivery({});
+    expect(result.summary.total).toBe(5);
+    expect(result.summary.high).toBe(1);
+    expect(result.summary.medium).toBe(1);
+    expect(result.summary.low).toBe(3);
+  });
+
+  it('computes financial critical orders', () => {
+    const result = service.getFinancialImpact({});
+    expect(result.summary.critical).toBe(1);
+    expect(result.rows[0].potentialLoss).toBeGreaterThanOrEqual(result.rows[1].potentialLoss);
+  });
+
+  it('computes customer deterioration buckets', () => {
+    const result = service.getCustomerDeterioration({});
+    expect(result.summary.total).toBe(4);
+    expect(result.summary.enRiesgo + result.summary.enDeterioro + result.summary.estable).toBe(4);
+  });
+});
