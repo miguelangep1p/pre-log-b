@@ -31,11 +31,15 @@
     "csv-parse": "^6.2.1",
     "jose": "^6.2.3",
     "pg": "^8.22.0",
+    "read-excel-file": "^9.2.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "typeorm": "^1.0.0",
-    "xlsx": "^0.18.5",
     "zod": "^4.4.3"
+  },
+  "overrides": {
+    "js-yaml": "^4.2.0",
+    "multer": "^2.2.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",

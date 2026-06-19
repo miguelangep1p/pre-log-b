@@ -1,5 +1,5 @@
 const FILE_NAME_REGEX =
-  /^(?<dataset>[a-z0-9_-]+)_(?<year>20\d{2})(?:-(?<month>0[1-9]|1[0-2]))?\.(?<ext>csv|xlsx|xls)$/i;
+  /^(?<dataset>[a-z0-9_-]+)_(?<year>20\d{2})(?:-(?<month>0[1-9]|1[0-2]))?\.(?<ext>csv|xlsx)$/i;
 
 export interface FilenameInfo {
   isValid: boolean;

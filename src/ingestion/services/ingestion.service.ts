@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { parse as parseCsv } from 'csv-parse/sync';
-import * as XLSX from 'xlsx';
+import { readSheet } from 'read-excel-file/node';
 
 import { REQUIRED_COLUMNS } from '../../common/constants/data-schema';
 import {
@@ -29,7 +29,7 @@ export class IngestionService {
     user: AuthenticatedUser,
   ): Promise<DatasetValidationResult> {
     const filenameInfo = parseDatasetFilename(file.originalname);
-    const rows = this.parseRows(file);
+    const rows = await this.parseRows(file);
 
     if (rows.length === 0) {
       throw new BadRequestException('The uploaded file does not contain rows');
@@ -110,7 +110,7 @@ export class IngestionService {
     return result;
   }
 
-  private parseRows(file: Express.Multer.File): RawRow[] {
+  private async parseRows(file: Express.Multer.File): Promise<RawRow[]> {
     const lowerName = file.originalname.toLowerCase();
 
     if (lowerName.endsWith('.csv')) {
@@ -121,13 +121,31 @@ export class IngestionService {
       }) as RawRow[];
     }
 
-    if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
-      const workbook = XLSX.read(file.buffer, { type: 'buffer' });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      return XLSX.utils.sheet_to_json(sheet, { defval: null }) as RawRow[];
+    if (lowerName.endsWith('.xlsx')) {
+      return this.parseExcelRows(file.buffer);
     }
 
     throw new BadRequestException('Unsupported file type');
+  }
+
+  private async parseExcelRows(buffer: Buffer): Promise<RawRow[]> {
+    const sheet = await readSheet(buffer);
+    const [headerRow, ...dataRows] = sheet;
+
+    if (!headerRow) {
+      return [];
+    }
+
+    const headers = headerRow.map((cell) => this.toStringValue(cell) ?? '');
+
+    return dataRows.map((row) =>
+      headers.reduce<RawRow>((record, header, index) => {
+        if (header) {
+          record[header] = row[index] ?? null;
+        }
+        return record;
+      }, {}),
+    );
   }
 
   private normalizeRow(row: RawRow): CanonicalOrderRecord {
