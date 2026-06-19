@@ -26,13 +26,22 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "http://localhost:*/*",
-        "http://127.0.0.1:*/*",
-        "prelog://*"
+        "http://localhost:8081",
+        "http://localhost:8081/*",
+        "http://localhost:8081/sign-in",
+        "http://127.0.0.1:8081",
+        "http://127.0.0.1:8081/*",
+        "http://127.0.0.1:8081/sign-in",
+        "http://localhost:19006",
+        "http://localhost:19006/*",
+        "http://localhost:19006/sign-in",
+        "prelog://sign-in",
+        "prelog:///sign-in"
       ],
       "webOrigins": [
-        "http://localhost:*",
-        "http://127.0.0.1:*"
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
+        "http://localhost:19006"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256"
