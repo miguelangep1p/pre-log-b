@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 
-import { CanonicalOrderRecord } from '../common/types/contracts';
-import { getOrderAvailability, getOrderCompleteness } from '../common/utils/coverage';
-import { OrdersRepository } from '../database/orders.repository';
+import { CanonicalOrderRecord } from '../../common/types/contracts';
+import { getOrderAvailability, getOrderCompleteness } from '../../common/utils/coverage';
+import { OrdersRepository } from '../../database/repositories/orders.repository';
 
 type RiskLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 type ImpactLevel = 'Alto' | 'Medio' | 'Bajo';
@@ -12,8 +12,8 @@ type CustomerStatus = 'En Deterioro' | 'En Riesgo' | 'Estable';
 export class AnalyticsService {
   constructor(private readonly ordersRepository: OrdersRepository) {}
 
-  getDashboard() {
-    const orders = this.ordersRepository.findAll();
+  async getDashboard() {
+    const orders = await this.ordersRepository.findAll();
     const totalRevenue = orders.reduce((sum, item) => sum + (item.sales ?? 0), 0);
     const totalShipments = orders.length;
     const lateOrders = orders.filter((item) => item.lateDeliveryRisk === 1).length;
@@ -37,7 +37,7 @@ export class AnalyticsService {
     };
   }
 
-  getLateDelivery(query: Record<string, string | undefined>) {
+  async getLateDelivery(query: Record<string, string | undefined>) {
     const page = Number(query.page ?? 1);
     const pageSize = Number(query.pageSize ?? 50);
     const riskFilter = query.risk ?? 'Todos';
@@ -47,7 +47,8 @@ export class AnalyticsService {
     const minDiff = Number(query.minDifference ?? -5);
     const maxDiff = Number(query.maxDifference ?? 10);
 
-    const enriched = this.ordersRepository.findAll().map((order) => {
+    const orders = await this.ordersRepository.findAll();
+    const enriched = orders.map((order) => {
       const difference =
         (order.daysShippingReal ?? 0) - (order.daysShipmentScheduled ?? 0);
       const riskLevel = this.getRiskLevel(order);
@@ -106,7 +107,7 @@ export class AnalyticsService {
     };
   }
 
-  getFinancialImpact(query: Record<string, string | undefined>) {
+  async getFinancialImpact(query: Record<string, string | undefined>) {
     const page = Number(query.page ?? 1);
     const pageSize = Number(query.pageSize ?? 50);
     const impactFilter = query.impact ?? 'Todos';
@@ -117,7 +118,7 @@ export class AnalyticsService {
     const salesMin = Number(query.salesMin ?? 0);
     const salesMax = Number(query.salesMax ?? Number.MAX_SAFE_INTEGER);
 
-    const orders = this.ordersRepository.findAll();
+    const orders = await this.ordersRepository.findAll();
     const profits = orders
       .map((item) => item.orderProfitPerOrder ?? 0)
       .sort((a, b) => a - b);
@@ -193,7 +194,7 @@ export class AnalyticsService {
     };
   }
 
-  getCustomerDeterioration(query: Record<string, string | undefined>) {
+  async getCustomerDeterioration(query: Record<string, string | undefined>) {
     const page = Number(query.page ?? 1);
     const pageSize = Number(query.pageSize ?? 50);
     const statusFilter = query.status ?? 'Todos';
@@ -201,7 +202,7 @@ export class AnalyticsService {
     const minDelays = Number(query.minDelays ?? 0);
     const sortBy = query.sortBy ?? 'retrasos';
 
-    const orders = this.ordersRepository.findAll();
+    const orders = await this.ordersRepository.findAll();
     const customerMap = new Map<
       string,
       { segment: string | null; totalOrders: number; delays: number }

@@ -2,18 +2,18 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { parse as parseCsv } from 'csv-parse/sync';
 import * as XLSX from 'xlsx';
 
-import { REQUIRED_COLUMNS } from '../common/constants/data-schema';
+import { REQUIRED_COLUMNS } from '../../common/constants/data-schema';
 import {
   AuthenticatedUser,
   CanonicalOrderRecord,
   DatasetValidationResult,
   OrderPreview,
   UploadManifestEntry,
-} from '../common/types/contracts';
-import { buildDatasetCoverage, getOrderAvailability, getOrderCompleteness } from '../common/utils/coverage';
-import { parseDatasetFilename } from '../common/utils/filename';
-import { OrdersRepository } from '../database/orders.repository';
-import { UploadsRepository } from '../database/uploads.repository';
+} from '../../common/types/contracts';
+import { buildDatasetCoverage, getOrderAvailability, getOrderCompleteness } from '../../common/utils/coverage';
+import { parseDatasetFilename } from '../../common/utils/filename';
+import { OrdersRepository } from '../../database/repositories/orders.repository';
+import { UploadsRepository } from '../../database/repositories/uploads.repository';
 
 type RawRow = Record<string, unknown>;
 
@@ -66,8 +66,8 @@ export class IngestionService {
       );
     }
 
-    const upsertSummary = this.ordersRepository.upsertMany(acceptedRecords, uploadId);
-    const mergedRecords = this.ordersRepository.findAll();
+    const upsertSummary = await this.ordersRepository.upsertMany(acceptedRecords, uploadId);
+    const mergedRecords = await this.ordersRepository.findAll();
     const coverage = buildDatasetCoverage(mergedRecords);
 
     const result: DatasetValidationResult = {
@@ -105,7 +105,7 @@ export class IngestionService {
       coverage,
     };
 
-    this.uploadsRepository.create(manifestEntry);
+    await this.uploadsRepository.create(manifestEntry);
 
     return result;
   }

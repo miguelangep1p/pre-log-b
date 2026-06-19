@@ -98,3 +98,114 @@ export interface DatasetMetadata {
   lastUpdatedAt: string | null;
   coverage: DatasetCoverage;
 }
+
+export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
+export type AlertChannel = 'whatsapp' | 'email' | 'both';
+export type AlertStatus = 'generado' | 'pendiente' | 'enviado' | 'fallido' | 'leido';
+export type AutomationStatus = 'exitosa' | 'fallida' | 'pendiente' | 'en_proceso';
+
+export interface PredictionResult {
+  id: string;
+  modelName: string;
+  targetType: 'order' | 'client' | 'financial';
+  targetId: string;
+  clientName: string;
+  orderId?: string;
+  probability: number;
+  riskLevel: RiskLevel;
+  mainFactor: string;
+  recommendation: string;
+  createdAt: string;
+}
+
+export interface AutomationConfig {
+  active: boolean;
+  frequency: 'diaria' | 'semanal' | 'personalizada';
+  scheduledTime: string;
+  customCron?: string;
+  keepManualUpload: boolean;
+  lastRunStatus: AutomationStatus;
+  lastRunAt: string | null;
+  processedRecords: number;
+}
+
+export interface AutomationExecution {
+  id: string;
+  executedAt: string;
+  type: 'automatica' | 'manual';
+  status: AutomationStatus;
+  processedRecords: number;
+  filename: string;
+  duration: string;
+  observation: string;
+}
+
+export interface AlertTemplate {
+  id: string;
+  body: string;
+  variables: string[];
+  updatedAt: string;
+}
+
+export interface AlertConfig {
+  id: string;
+  alertType: string;
+  description: string;
+  active: boolean;
+  channel: AlertChannel;
+  riskThreshold: Exclude<RiskLevel, 'low'>;
+  frequency: 'inmediata' | 'diaria' | 'por_lote';
+  template: AlertTemplate;
+  updatedAt: string;
+}
+
+export interface AlertEventTimeline {
+  event: string;
+  timestamp: string;
+}
+
+export interface AlertLog {
+  id: string;
+  clientName: string;
+  orderId?: string;
+  alertType: string;
+  riskLevel: RiskLevel;
+  probability: number;
+  channel: AlertChannel;
+  message: string;
+  status: AlertStatus;
+  createdAt: string;
+}
+
+export interface AlertDetail extends AlertLog {
+  modelName: string;
+  mainFactor: string;
+  recommendation: string;
+  timeline: AlertEventTimeline[];
+}
+
+export interface AlertLogFilters {
+  status?: AlertStatus | 'todos';
+  alertType?: string;
+  riskLevel?: RiskLevel | 'todos';
+  client?: string;
+}
+
+export interface AlertAnalyticsSummary {
+  sentToday: number;
+  failed: number;
+  read: number;
+  criticalClients: number;
+  alertsByType: Array<{ label: string; value: number }>;
+  alertsByStatus: Array<{ label: string; value: number }>;
+  alertsLast7Days: Array<{ label: string; value: number }>;
+  topClients: TopRecurringClient[];
+}
+
+export interface TopRecurringClient {
+  clientName: string;
+  alertCount: number;
+  lastAlertAt: string;
+  currentRisk: RiskLevel;
+  recommendedAction: string;
+}

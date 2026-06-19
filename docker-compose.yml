@@ -1,4 +1,21 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: siloc-postgres
+    environment:
+      POSTGRES_USER: siloc
+      POSTGRES_PASSWORD: siloc
+      POSTGRES_DB: siloc
+    ports:
+      - "5432:5432"
+    volumes:
+      - siloc-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U siloc -d siloc"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   keycloak:
     image: quay.io/keycloak/keycloak:24.0
     container_name: siloc-keycloak
@@ -10,3 +27,19 @@ services:
       - "8080:8080"
     volumes:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+
+  fastapi-ml:
+    build:
+      context: ../pre-log-ml
+    container_name: siloc-fastapi-ml
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://siloc:siloc@postgres:5432/siloc
+      MODEL_PATH: /app/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  siloc-postgres-data:

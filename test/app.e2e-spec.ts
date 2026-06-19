@@ -1,21 +1,19 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
+import { Client } from 'pg';
 import request from 'supertest';
 
 import { AppModule } from '../src/app.module';
+import { DatabaseService } from '../src/database/database.service';
 
 describe('SILOC API (e2e)', () => {
   let app: INestApplication;
-  let tempDir: string;
 
   beforeAll(async () => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'siloc-e2e-'));
-    process.env.SQLITE_PATH = path.join(tempDir, 'siloc.sqlite');
+    process.env.DATABASE_URL ??= 'postgresql://siloc:siloc@localhost:5432/siloc_test';
     process.env.AUTH_TEST_MODE = 'true';
     process.env.AUTH_DISABLED = 'false';
+    await ensureTestDatabase();
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -23,11 +21,12 @@ describe('SILOC API (e2e)', () => {
 
     app = moduleRef.createNestApplication();
     await app.init();
+    await app.get(DatabaseService).query('TRUNCATE TABLE uploads, orders');
   });
 
   afterAll(async () => {
+    await app.get(DatabaseService).query('TRUNCATE TABLE uploads, orders');
     await app.close();
-    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   it('exposes a public health endpoint', async () => {
@@ -104,3 +103,20 @@ describe('SILOC API (e2e)', () => {
     expect(updatedOrder.benefit).toBe(20);
   });
 });
+
+async function ensureTestDatabase() {
+  const databaseUrl = new URL(process.env.DATABASE_URL ?? 'postgresql://siloc:siloc@localhost:5432/siloc_test');
+  const databaseName = databaseUrl.pathname.replace(/^\//, '');
+  databaseUrl.pathname = '/postgres';
+
+  const client = new Client({ connectionString: databaseUrl.toString() });
+  await client.connect();
+  try {
+    const existing = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [databaseName]);
+    if (existing.rowCount === 0) {
+      await client.query(`CREATE DATABASE ${databaseName}`);
+    }
+  } finally {
+    await client.end();
+  }
+}

@@ -1,5 +1,5 @@
 import { AnalyticsService } from './analytics.service';
-import { CanonicalOrderRecord } from '../common/types/contracts';
+import { CanonicalOrderRecord } from '../../common/types/contracts';
 
 const orders: CanonicalOrderRecord[] = [
   {
@@ -91,25 +91,25 @@ const orders: CanonicalOrderRecord[] = [
 
 describe('AnalyticsService', () => {
   const service = new AnalyticsService({
-    findAll: () => orders,
+    findAll: async () => orders,
   } as never);
 
-  it('computes late delivery summary', () => {
-    const result = service.getLateDelivery({});
+  it('computes late delivery summary', async () => {
+    const result = await service.getLateDelivery({});
     expect(result.summary.total).toBe(5);
     expect(result.summary.high).toBe(1);
     expect(result.summary.medium).toBe(1);
     expect(result.summary.low).toBe(3);
   });
 
-  it('computes financial critical orders', () => {
-    const result = service.getFinancialImpact({});
+  it('computes financial critical orders', async () => {
+    const result = await service.getFinancialImpact({});
     expect(result.summary.critical).toBe(1);
     expect(result.rows[0].potentialLoss).toBeGreaterThanOrEqual(result.rows[1].potentialLoss);
   });
 
-  it('computes customer deterioration buckets', () => {
-    const result = service.getCustomerDeterioration({});
+  it('computes customer deterioration buckets', async () => {
+    const result = await service.getCustomerDeterioration({});
     expect(result.summary.total).toBe(4);
     expect(result.summary.enRiesgo + result.summary.enDeterioro + result.summary.estable).toBe(4);
   });

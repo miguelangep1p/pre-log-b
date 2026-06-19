@@ -1,10 +1,10 @@
 import { BadRequestException, Controller, Post, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 
-import { Roles } from '../auth/decorators/roles.decorator';
-import { KeycloakAuthGuard } from '../auth/guards/keycloak-auth.guard';
-import { AuthenticatedUser } from '../common/types/contracts';
-import { IngestionService } from './ingestion.service';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { KeycloakAuthGuard } from '../../auth/guards/keycloak-auth.guard';
+import { AuthenticatedUser } from '../../common/types/contracts';
+import { IngestionService } from '../services/ingestion.service';
 
 @Controller('datasets')
 @UseGuards(KeycloakAuthGuard)

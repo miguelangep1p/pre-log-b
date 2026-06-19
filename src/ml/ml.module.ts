@@ -1,9 +1,12 @@
 import { Module } from '@nestjs/common';
 
-import { MlService } from './ml.service';
+import { AppConfigModule } from '../config/app-config.module';
+import { FastApiMlClient } from './clients/fastapi-ml.client';
+import { MlService } from './services/ml.service';
 
 @Module({
-  providers: [MlService],
-  exports: [MlService],
+  imports: [AppConfigModule],
+  providers: [FastApiMlClient, MlService],
+  exports: [FastApiMlClient, MlService],
 })
 export class MlModule {}

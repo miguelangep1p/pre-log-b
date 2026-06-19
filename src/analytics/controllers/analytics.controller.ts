@@ -1,8 +1,8 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 
-import { Roles } from '../auth/decorators/roles.decorator';
-import { KeycloakAuthGuard } from '../auth/guards/keycloak-auth.guard';
-import { AnalyticsService } from './analytics.service';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { KeycloakAuthGuard } from '../../auth/guards/keycloak-auth.guard';
+import { AnalyticsService } from '../services/analytics.service';
 
 @Controller('analytics')
 @UseGuards(KeycloakAuthGuard)

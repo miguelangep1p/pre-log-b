@@ -1,6 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import * as path from 'node:path';
-
 @Injectable()
 export class AppConfigService {
   get port(): number {
@@ -15,8 +13,12 @@ export class AppConfigService {
     return value.split(',').map((item) => item.trim());
   }
 
-  get sqlitePath(): string {
-    return process.env.SQLITE_PATH ?? path.join(process.cwd(), 'storage', 'siloc.sqlite');
+  get databaseUrl(): string {
+    return process.env.DATABASE_URL ?? 'postgresql://siloc:siloc@localhost:5432/siloc';
+  }
+
+  get fastApiMlUrl(): string {
+    return process.env.FASTAPI_ML_URL ?? 'http://localhost:8000';
   }
 
   get keycloakIssuer(): string {
