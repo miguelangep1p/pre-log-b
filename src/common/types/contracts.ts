@@ -20,6 +20,8 @@ export interface CanonicalOrderRecord {
   market: string | null;
   categoryName: string | null;
   sales: number | null;
+  productPrice: number | null;
+  orderItemDiscount: number | null;
   benefitPerOrder: number | null;
   orderProfitPerOrder: number | null;
   lateDeliveryRisk: number | null;

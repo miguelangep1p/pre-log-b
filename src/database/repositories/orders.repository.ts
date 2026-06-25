@@ -56,12 +56,14 @@ export class OrdersRepository {
           where: {
             orderId: Not(IsNull()),
             sales: Not(IsNull()),
+            productPrice: Not(IsNull()),
+            orderItemDiscount: Not(IsNull()),
             benefitPerOrder: Not(IsNull()),
             orderProfitPerOrder: Not(IsNull()),
-            lateDeliveryRisk: Not(IsNull()),
-            daysShippingReal: Not(IsNull()),
             daysShipmentScheduled: Not(IsNull()),
             shippingMode: Not(IsNull()),
+            orderRegion: Not(IsNull()),
+            market: Not(IsNull()),
           },
         }),
         this.orders.count({

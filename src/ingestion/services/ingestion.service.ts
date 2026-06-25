@@ -203,6 +203,8 @@ export class IngestionService {
       market: this.toStringValue(row['Market']),
       categoryName: this.toStringValue(row['Category Name']),
       sales: this.toNumberValue(row['Sales']),
+      productPrice: this.toNumberValue(row['Product Price']),
+      orderItemDiscount: this.toNumberValue(row['Order Item Discount']),
       benefitPerOrder: this.toNumberValue(row['Benefit per order']),
       orderProfitPerOrder: this.toNumberValue(row['Order Profit Per Order']),
       lateDeliveryRisk: this.toNumberValue(row['Late_delivery_risk']),

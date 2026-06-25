@@ -58,9 +58,9 @@ describe('SILOC API (e2e)', () => {
     });
 
     const csvOne = [
-      'Order Id,Customer Id,Order Date,Shipping Date,Days for shipping (real),Days for shipment (scheduled),Shipping Mode,Order Region,Market,Category Name,Sales,Benefit per order,Order Profit Per Order,Late_delivery_risk,Customer Segment',
-      'ORD-1,CUST-1,2025-01-01,2025-01-05,5,2,Standard Class,LATAM,LATAM,Technology,100,20,10,1,Consumer',
-      'ORD-2,CUST-2,2025-01-02,2025-01-04,2,2,Same Day,Europe,Europe,Furniture,200,30,15,0,Corporate',
+      'Order Id,Customer Id,Order Date,Shipping Date,Days for shipping (real),Days for shipment (scheduled),Shipping Mode,Order Region,Market,Category Name,Sales,Product Price,Order Item Discount,Benefit per order,Order Profit Per Order,Late_delivery_risk,Customer Segment',
+      'ORD-1,CUST-1,2025-01-01,2025-01-05,5,2,Standard Class,LATAM,LATAM,Technology,100,50,5,20,10,1,Consumer',
+      'ORD-2,CUST-2,2025-01-02,2025-01-04,2,2,Same Day,Europe,Europe,Furniture,200,80,10,30,15,0,Corporate',
     ].join('\n');
 
     const firstUpload = await request(app.getHttpServer())
@@ -73,8 +73,8 @@ describe('SILOC API (e2e)', () => {
     expect(firstUpload.body.insertedRows).toBe(2);
 
     const csvTwo = [
-      'Order Id,Customer Id,Order Date,Shipping Date,Days for shipping (real),Days for shipment (scheduled),Shipping Mode,Order Region,Market,Category Name,Sales,Benefit per order,Order Profit Per Order,Late_delivery_risk,Customer Segment',
-      'ORD-1,CUST-1,2025-01-01,2025-01-07,6,2,Standard Class,LATAM,LATAM,Technology,150,,25,1,Consumer',
+      'Order Id,Customer Id,Order Date,Shipping Date,Days for shipping (real),Days for shipment (scheduled),Shipping Mode,Order Region,Market,Category Name,Sales,Product Price,Order Item Discount,Benefit per order,Order Profit Per Order,Late_delivery_risk,Customer Segment',
+      'ORD-1,CUST-1,2025-01-01,2025-01-07,6,2,Standard Class,LATAM,LATAM,Technology,150,50,5,,25,1,Consumer',
     ].join('\n');
 
     const secondUpload = await request(app.getHttpServer())

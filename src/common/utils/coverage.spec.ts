@@ -13,6 +13,8 @@ const baseRecord: CanonicalOrderRecord = {
   market: 'LATAM',
   categoryName: 'Technology',
   sales: 100,
+  productPrice: 50,
+  orderItemDiscount: 5,
   benefitPerOrder: 20,
   orderProfitPerOrder: 10,
   lateDeliveryRisk: 1,

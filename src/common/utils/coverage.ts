@@ -54,6 +54,8 @@ export function getOrderCompleteness(record: CanonicalOrderRecord): number {
     record.market,
     record.categoryName,
     record.sales,
+    record.productPrice,
+    record.orderItemDiscount,
     record.benefitPerOrder,
     record.orderProfitPerOrder,
     record.lateDeliveryRisk,

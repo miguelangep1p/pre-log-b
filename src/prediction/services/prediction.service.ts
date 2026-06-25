@@ -20,7 +20,7 @@ export class PredictionService {
     const orders = await this.ordersRepository.findAll();
 
     if (orders.length === 0) {
-      return this.fallbackPredictions();
+      return [];
     }
 
     const eligibleOrders = orders.filter((order) => getOrderAvailability(order).lateDelivery);
@@ -80,23 +80,5 @@ export class PredictionService {
     };
 
     return labels[mainFactor] ?? mainFactor;
-  }
-
-  private fallbackPredictions(): PredictionResult[] {
-    return [
-      {
-        id: 'prediction-demo-1',
-        modelName: LATE_DELIVERY_MODEL_NAME,
-        targetType: 'order',
-        targetId: 'DEMO-1001',
-        clientName: 'Cliente demostracion',
-        orderId: 'DEMO-1001',
-        probability: 0.91,
-        riskLevel: 'critical',
-        mainFactor: 'Days for shipment (scheduled)',
-        recommendation: 'Escalar seguimiento operativo y contactar al cliente antes del vencimiento.',
-        createdAt: new Date().toISOString(),
-      },
-    ];
   }
 }

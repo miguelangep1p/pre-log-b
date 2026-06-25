@@ -1,16 +1,29 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, InternalServerErrorException } from '@nestjs/common';
 
 import { CanonicalOrderRecord } from '../../common/types/contracts';
 import { getOrderAvailability, getOrderCompleteness } from '../../common/utils/coverage';
 import { OrdersRepository } from '../../database/repositories/orders.repository';
+import { MlService } from '../../ml/services/ml.service';
+import { FeatureVectorPayload } from '../../ml/types/feature-vector.type';
+import {
+  MlClassificationPredictionResponse,
+  MlPredictionResponse,
+  MlRegressionPredictionResponse,
+} from '../../ml/types/ml-prediction-response.type';
 
 type RiskLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 type ImpactLevel = 'Alto' | 'Medio' | 'Bajo';
 type CustomerStatus = 'En Deterioro' | 'En Riesgo' | 'Estable';
 
+const LATE_DELIVERY_MODEL_NAME = 'late-delivery-rf';
+const FINANCIAL_IMPACT_MODEL_NAME = 'benefit-impact-rf';
+
 @Injectable()
 export class AnalyticsService {
-  constructor(private readonly ordersRepository: OrdersRepository) {}
+  constructor(
+    private readonly ordersRepository: OrdersRepository,
+    private readonly mlService: MlService,
+  ) {}
 
   async getDashboard() {
     const orders = await this.ordersRepository.findAll();
@@ -119,21 +132,37 @@ export class AnalyticsService {
     const salesMax = Number(query.salesMax ?? Number.MAX_SAFE_INTEGER);
 
     const orders = await this.ordersRepository.findAll();
-    const profits = orders
-      .map((item) => item.orderProfitPerOrder ?? 0)
-      .sort((a, b) => a - b);
-    const p25 = profits[Math.floor(profits.length * 0.25)] ?? 0;
-    const p75 = profits[Math.floor(profits.length * 0.75)] ?? 0;
+    const eligibleOrders = orders.filter((order) => getOrderAvailability(order).financialImpact);
+    if (eligibleOrders.length === 0) {
+      return this.emptyFinancialImpact(page, pageSize);
+    }
 
-    const enriched = orders.map((order) => {
+    const impactPredictions = await this.mlService.predictBatch(
+      eligibleOrders.map((order) => this.toFinancialImpactVector(order)),
+      FINANCIAL_IMPACT_MODEL_NAME,
+    );
+    const riskPredictions = await this.mlService.predictBatch(
+      eligibleOrders.map((order) => this.toLateDeliveryVector(order)),
+      LATE_DELIVERY_MODEL_NAME,
+    );
+
+    if (
+      impactPredictions.length !== eligibleOrders.length ||
+      riskPredictions.length !== eligibleOrders.length
+    ) {
+      throw new InternalServerErrorException(
+        'FastAPI ML response size does not match the requested financial-impact batch.',
+      );
+    }
+
+    const enriched = eligibleOrders.map((order, index) => {
+      const impactPrediction = this.asRegressionResponse(impactPredictions[index]);
+      const riskPrediction = this.asClassificationResponse(riskPredictions[index]);
       const profitabilityRatio =
         order.sales && order.sales > 0 && order.benefitPerOrder !== null
           ? order.benefitPerOrder / order.sales
           : 0;
-      const impact = this.getImpactLevel(order.orderProfitPerOrder ?? 0, p25, p75);
-      const potentialLoss = (order.lateDeliveryRisk ?? 0) * (order.benefitPerOrder ?? 0);
-      const riskLevel = this.getRiskLevel(order);
-      const critical = riskLevel === 'HIGH' && impact === 'Alto';
+      const potentialLoss = Math.abs(impactPrediction.predictedValue);
 
       return {
         orderId: order.orderId,
@@ -141,17 +170,27 @@ export class AnalyticsService {
         benefit: order.benefitPerOrder,
         profit: order.orderProfitPerOrder,
         profitabilityRatio,
-        impact,
+        predictedValue: impactPrediction.predictedValue,
         potentialLoss,
-        riskLevel,
+        riskLevel: this.toAnalyticsRiskLevel(riskPrediction.riskLevel),
         shippingMode: order.shippingMode,
-        critical,
         completeness: getOrderCompleteness(order),
         availability: getOrderAvailability(order),
       };
     });
 
-    const filtered = enriched.filter((row) => {
+    const thresholds = this.buildImpactThresholds(enriched.map((row) => row.potentialLoss));
+    const withImpact = enriched.map((row) => {
+      const impact = this.toImpactLevel(row.potentialLoss, thresholds);
+      const critical = row.riskLevel === 'HIGH' && impact === 'Alto';
+      return {
+        ...row,
+        impact,
+        critical,
+      };
+    });
+
+    const filtered = withImpact.filter((row) => {
       if (impactFilter !== 'Todos' && row.impact !== impactFilter) return false;
       if (priorityFilter === 'Crítico' && !row.critical) return false;
       if (priorityFilter === 'No crítico' && row.critical) return false;
@@ -314,16 +353,6 @@ export class AnalyticsService {
     return 'LOW';
   }
 
-  private getImpactLevel(profit: number, p25: number, p75: number): ImpactLevel {
-    if (profit > p75) {
-      return 'Alto';
-    }
-    if (profit >= p25) {
-      return 'Medio';
-    }
-    return 'Bajo';
-  }
-
   private getCustomerStatus(
     totalOrders: number,
     delays: number,
@@ -346,5 +375,113 @@ export class AnalyticsService {
   private paginate<T>(rows: T[], page: number, pageSize: number) {
     const start = Math.max(page - 1, 0) * pageSize;
     return rows.slice(start, start + pageSize);
+  }
+
+  private toFinancialImpactVector(order: CanonicalOrderRecord): FeatureVectorPayload {
+    return {
+      entityType: 'order',
+      entityId: order.orderId,
+      features: {
+        Sales: order.sales!,
+        'Product Price': order.productPrice!,
+        'Order Item Discount': order.orderItemDiscount!,
+      },
+    };
+  }
+
+  private toLateDeliveryVector(order: CanonicalOrderRecord): FeatureVectorPayload {
+    return {
+      entityType: 'order',
+      entityId: order.orderId,
+      features: {
+        'Days for shipment (scheduled)': order.daysShipmentScheduled!,
+        'Order Region': order.orderRegion!,
+        Market: order.market!,
+        'Shipping Mode': order.shippingMode!,
+      },
+    };
+  }
+
+  private asRegressionResponse(
+    response: MlPredictionResponse,
+  ): MlRegressionPredictionResponse {
+    if ('predictedValue' in response) {
+      return response;
+    }
+    throw new InternalServerErrorException('Expected regression response from financial-impact model.');
+  }
+
+  private asClassificationResponse(
+    response: MlPredictionResponse,
+  ): MlClassificationPredictionResponse {
+    if ('probability' in response) {
+      return response;
+    }
+    throw new InternalServerErrorException('Expected classification response from late-delivery model.');
+  }
+
+  private toAnalyticsRiskLevel(riskLevel: MlClassificationPredictionResponse['riskLevel']): RiskLevel {
+    if (riskLevel === 'critical' || riskLevel === 'high') {
+      return 'HIGH';
+    }
+    if (riskLevel === 'medium') {
+      return 'MEDIUM';
+    }
+    return 'LOW';
+  }
+
+  private buildImpactThresholds(values: number[]) {
+    const sorted = [...values].sort((a, b) => a - b);
+    return {
+      low: sorted[Math.floor(sorted.length * 0.33)] ?? 0,
+      high: sorted[Math.floor(sorted.length * 0.66)] ?? 0,
+    };
+  }
+
+  private toImpactLevel(
+    value: number,
+    thresholds: { low: number; high: number },
+  ): ImpactLevel {
+    if (value >= thresholds.high) {
+      return 'Alto';
+    }
+    if (value >= thresholds.low) {
+      return 'Medio';
+    }
+    return 'Bajo';
+  }
+
+  private emptyFinancialImpact(page: number, pageSize: number) {
+    return {
+      summary: {
+        totalLoss: 0,
+        critical: 0,
+        avgRatio: 0,
+      },
+      chartData: [] as Array<{ x: number; y: number; impact: ImpactLevel; orderId: string }>,
+      filters: {
+        shippingModes: [] as string[],
+      },
+      rows: [] as Array<{
+        orderId: string;
+        sales: number | null;
+        benefit: number | null;
+        profit: number | null;
+        profitabilityRatio: number;
+        predictedValue: number;
+        impact: ImpactLevel;
+        potentialLoss: number;
+        riskLevel: RiskLevel;
+        shippingMode: string | null;
+        critical: boolean;
+        completeness: number;
+        availability: ReturnType<typeof getOrderAvailability>;
+      }>,
+      pagination: {
+        page,
+        pageSize,
+        total: 0,
+      },
+    };
   }
 }

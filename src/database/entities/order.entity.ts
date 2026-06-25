@@ -39,6 +39,12 @@ export class OrderEntity {
   @Column({ name: 'sales', type: 'double precision', nullable: true })
   sales!: number | null;
 
+  @Column({ name: 'product_price', type: 'double precision', nullable: true })
+  productPrice!: number | null;
+
+  @Column({ name: 'order_item_discount', type: 'double precision', nullable: true })
+  orderItemDiscount!: number | null;
+
   @Column({ name: 'benefit_per_order', type: 'double precision', nullable: true })
   benefitPerOrder!: number | null;
 

@@ -14,6 +14,8 @@ export function mapOrderEntityToRecord(entity: OrderEntity): CanonicalOrderRecor
     market: entity.market,
     categoryName: entity.categoryName,
     sales: entity.sales,
+    productPrice: entity.productPrice,
+    orderItemDiscount: entity.orderItemDiscount,
     benefitPerOrder: entity.benefitPerOrder,
     orderProfitPerOrder: entity.orderProfitPerOrder,
     lateDeliveryRisk: entity.lateDeliveryRisk,
@@ -42,6 +44,8 @@ export function mapRecordToOrderEntity(
   entity.market = record.market ?? existing?.market ?? null;
   entity.categoryName = record.categoryName ?? existing?.categoryName ?? null;
   entity.sales = record.sales ?? existing?.sales ?? null;
+  entity.productPrice = record.productPrice ?? existing?.productPrice ?? null;
+  entity.orderItemDiscount = record.orderItemDiscount ?? existing?.orderItemDiscount ?? null;
   entity.benefitPerOrder = record.benefitPerOrder ?? existing?.benefitPerOrder ?? null;
   entity.orderProfitPerOrder = record.orderProfitPerOrder ?? existing?.orderProfitPerOrder ?? null;
   entity.lateDeliveryRisk = record.lateDeliveryRisk ?? existing?.lateDeliveryRisk ?? null;

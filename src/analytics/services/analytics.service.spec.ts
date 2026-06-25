@@ -14,6 +14,8 @@ const orders: CanonicalOrderRecord[] = [
     market: 'LATAM',
     categoryName: 'Technology',
     sales: 500,
+    productPrice: 120,
+    orderItemDiscount: 10,
     benefitPerOrder: 150,
     orderProfitPerOrder: 110,
     lateDeliveryRisk: 1,
@@ -31,6 +33,8 @@ const orders: CanonicalOrderRecord[] = [
     market: 'Europe',
     categoryName: 'Furniture',
     sales: 400,
+    productPrice: 90,
+    orderItemDiscount: 8,
     benefitPerOrder: 40,
     orderProfitPerOrder: 20,
     lateDeliveryRisk: 0,
@@ -48,6 +52,8 @@ const orders: CanonicalOrderRecord[] = [
     market: 'LATAM',
     categoryName: 'Office Supplies',
     sales: 200,
+    productPrice: 45,
+    orderItemDiscount: 4,
     benefitPerOrder: 30,
     orderProfitPerOrder: 10,
     lateDeliveryRisk: 1,
@@ -65,6 +71,8 @@ const orders: CanonicalOrderRecord[] = [
     market: 'USCA',
     categoryName: 'Furniture',
     sales: 150,
+    productPrice: 40,
+    orderItemDiscount: 3,
     benefitPerOrder: 15,
     orderProfitPerOrder: 5,
     lateDeliveryRisk: 0,
@@ -82,6 +90,8 @@ const orders: CanonicalOrderRecord[] = [
     market: 'Africa',
     categoryName: 'Office Supplies',
     sales: 180,
+    productPrice: 35,
+    orderItemDiscount: 2,
     benefitPerOrder: 18,
     orderProfitPerOrder: 8,
     lateDeliveryRisk: 0,
@@ -92,6 +102,26 @@ const orders: CanonicalOrderRecord[] = [
 describe('AnalyticsService', () => {
   const service = new AnalyticsService({
     findAll: async () => orders,
+  } as never, {
+    predictBatch: async (_vectors: unknown[], modelName?: string) => {
+      if (modelName === 'benefit-impact-rf') {
+        return [
+          { predictedValue: -220, modelName, target: 'benefitImpact', mainFactor: 'Sales', recommendation: '' },
+          { predictedValue: -70, modelName, target: 'benefitImpact', mainFactor: 'Sales', recommendation: '' },
+          { predictedValue: -110, modelName, target: 'benefitImpact', mainFactor: 'Sales', recommendation: '' },
+          { predictedValue: -20, modelName, target: 'benefitImpact', mainFactor: 'Sales', recommendation: '' },
+          { predictedValue: -15, modelName, target: 'benefitImpact', mainFactor: 'Sales', recommendation: '' },
+        ];
+      }
+
+      return [
+        { probability: 0.91, riskLevel: 'critical', mainFactor: 'Market', recommendation: '' },
+        { probability: 0.44, riskLevel: 'medium', mainFactor: 'Market', recommendation: '' },
+        { probability: 0.72, riskLevel: 'high', mainFactor: 'Market', recommendation: '' },
+        { probability: 0.16, riskLevel: 'low', mainFactor: 'Market', recommendation: '' },
+        { probability: 0.11, riskLevel: 'low', mainFactor: 'Market', recommendation: '' },
+      ];
+    },
   } as never);
 
   it('computes late delivery summary', async () => {
@@ -104,7 +134,7 @@ describe('AnalyticsService', () => {
 
   it('computes financial critical orders', async () => {
     const result = await service.getFinancialImpact({});
-    expect(result.summary.critical).toBe(1);
+    expect(result.summary.critical).toBe(2);
     expect(result.rows[0].potentialLoss).toBeGreaterThanOrEqual(result.rows[1].potentialLoss);
   });
 
