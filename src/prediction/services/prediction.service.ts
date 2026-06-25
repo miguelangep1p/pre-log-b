@@ -1,11 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, InternalServerErrorException } from '@nestjs/common';
 
-import { CanonicalOrderRecord, PredictionResult, RiskLevel } from '../../common/types/contracts';
+import { getOrderAvailability } from '../../common/utils/coverage';
+import { CanonicalOrderRecord, PredictionResult } from '../../common/types/contracts';
 import { OrdersRepository } from '../../database/repositories/orders.repository';
+import { MlService } from '../../ml/services/ml.service';
+import { FeatureVectorPayload } from '../../ml/types/feature-vector.type';
+import { MlPredictionResponse } from '../../ml/types/ml-prediction-response.type';
+
+const LATE_DELIVERY_MODEL_NAME = 'late-delivery-rf';
 
 @Injectable()
 export class PredictionService {
-  constructor(private readonly ordersRepository: OrdersRepository) {}
+  constructor(
+    private readonly ordersRepository: OrdersRepository,
+    private readonly mlService: MlService,
+  ) {}
 
   async getPredictivePrioritization(): Promise<PredictionResult[]> {
     const orders = await this.ordersRepository.findAll();
@@ -14,88 +23,78 @@ export class PredictionService {
       return this.fallbackPredictions();
     }
 
-    return orders
-      .map((order) => this.toPrediction(order))
+    const eligibleOrders = orders.filter((order) => getOrderAvailability(order).lateDelivery);
+    if (eligibleOrders.length === 0) {
+      return [];
+    }
+
+    const vectors = eligibleOrders.map((order) => this.toLateDeliveryVector(order));
+    const predictions = await this.mlService.predictBatch(vectors, LATE_DELIVERY_MODEL_NAME);
+    if (predictions.length !== eligibleOrders.length) {
+      throw new InternalServerErrorException(
+        'FastAPI ML response size does not match the requested late-delivery batch.',
+      );
+    }
+
+    return eligibleOrders
+      .map((order, index) => this.toPrediction(order, predictions[index]))
       .sort((a, b) => b.probability - a.probability)
       .slice(0, 20);
   }
 
-  private toPrediction(order: CanonicalOrderRecord): PredictionResult {
-    const delayDelta = (order.daysShippingReal ?? 0) - (order.daysShipmentScheduled ?? 0);
-    const financialExposure = Math.max(order.benefitPerOrder ?? 0, 0);
-    const delayScore = order.lateDeliveryRisk === 1 ? 0.45 : 0.08;
-    const deltaScore = Math.min(Math.max(delayDelta, 0) * 0.08, 0.32);
-    const exposureScore = Math.min(financialExposure / 1000, 0.18);
-    const probability = Number(Math.min(delayScore + deltaScore + exposureScore, 0.98).toFixed(2));
-    const riskLevel = this.toRiskLevel(probability);
+  private toLateDeliveryVector(order: CanonicalOrderRecord): FeatureVectorPayload {
+    return {
+      entityType: 'order',
+      entityId: order.orderId,
+      features: {
+        'Days for shipment (scheduled)': order.daysShipmentScheduled!,
+        'Order Region': order.orderRegion!,
+        Market: order.market!,
+        'Shipping Mode': order.shippingMode!,
+      },
+    };
+  }
 
+  private toPrediction(order: CanonicalOrderRecord, mlPrediction: MlPredictionResponse): PredictionResult {
     return {
       id: `prediction-${order.orderId}`,
-      modelName: 'Modelo combinado de riesgo logistico',
+      modelName: LATE_DELIVERY_MODEL_NAME,
       targetType: 'order',
       targetId: order.orderId,
       clientName: order.customerId ?? 'Cliente sin identificar',
       orderId: order.orderId,
-      probability,
-      riskLevel,
-      mainFactor: this.getMainFactor(order, delayDelta, financialExposure),
-      recommendation: this.getRecommendation(riskLevel),
+      probability: mlPrediction.probability,
+      riskLevel: mlPrediction.riskLevel,
+      mainFactor: this.toMainFactorLabel(mlPrediction.mainFactor),
+      recommendation: mlPrediction.recommendation,
       createdAt: order.updatedAt ?? new Date().toISOString(),
     };
   }
 
-  private toRiskLevel(probability: number): RiskLevel {
-    if (probability >= 0.85) return 'critical';
-    if (probability >= 0.68) return 'high';
-    if (probability >= 0.42) return 'medium';
-    return 'low';
-  }
+  private toMainFactorLabel(mainFactor: string): string {
+    const labels: Record<string, string> = {
+      'Days for shipment (scheduled)': 'retraso acumulado',
+      'Order Region': 'region del pedido',
+      Market: 'mercado',
+      'Shipping Mode': 'modo de envio',
+    };
 
-  private getMainFactor(order: CanonicalOrderRecord, delayDelta: number, financialExposure: number) {
-    if (delayDelta >= 4) return 'retraso acumulado';
-    if ((order.lateDeliveryRisk ?? 0) === 1) return 'historial de incidencias';
-    if (financialExposure > 250) return 'impacto financiero';
-    return 'pedidos afectados';
-  }
-
-  private getRecommendation(riskLevel: RiskLevel) {
-    if (riskLevel === 'critical') {
-      return 'Escalar seguimiento operativo y contactar al cliente antes del vencimiento.';
-    }
-    if (riskLevel === 'high') {
-      return 'Priorizar despacho y activar monitoreo del pedido en la siguiente corrida.';
-    }
-    if (riskLevel === 'medium') {
-      return 'Mantener observacion y validar disponibilidad logistica.';
-    }
-    return 'Continuar monitoreo regular.';
+    return labels[mainFactor] ?? mainFactor;
   }
 
   private fallbackPredictions(): PredictionResult[] {
     return [
       {
         id: 'prediction-demo-1',
-        modelName: 'Modelo combinado de riesgo logistico',
+        modelName: LATE_DELIVERY_MODEL_NAME,
         targetType: 'order',
         targetId: 'DEMO-1001',
         clientName: 'Cliente demostracion',
         orderId: 'DEMO-1001',
         probability: 0.91,
         riskLevel: 'critical',
-        mainFactor: 'retraso acumulado',
+        mainFactor: 'Days for shipment (scheduled)',
         recommendation: 'Escalar seguimiento operativo y contactar al cliente antes del vencimiento.',
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'prediction-demo-2',
-        modelName: 'Modelo de deterioro del cliente',
-        targetType: 'client',
-        targetId: 'CLIENT-DEMO',
-        clientName: 'Cliente recurrente',
-        probability: 0.73,
-        riskLevel: 'high',
-        mainFactor: 'historial de incidencias',
-        recommendation: 'Revisar ultimos pedidos y activar comunicacion preventiva.',
         createdAt: new Date().toISOString(),
       },
     ];

@@ -8,6 +8,7 @@ export interface MlAnalysisPort {
   analyzeDataset(): Promise<{ status: string }>;
   predictBatch(
     vectors: FeatureVectorPayload[],
+    modelName?: string,
   ): Promise<MlPredictionResponse[]>;
 }
 
@@ -21,7 +22,8 @@ export class MlService implements MlAnalysisPort {
 
   predictBatch(
     vectors: FeatureVectorPayload[],
+    modelName?: string,
   ): Promise<MlPredictionResponse[]> {
-    return this.fastApiMlClient.predictBatch(vectors);
+    return this.fastApiMlClient.predictBatch(vectors, modelName);
   }
 }

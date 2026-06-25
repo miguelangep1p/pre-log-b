@@ -12,8 +12,11 @@ export class FastApiMlClient {
     return this.getJson('/health');
   }
 
-  async predictBatch(vectors: FeatureVectorPayload[]): Promise<MlPredictionResponse[]> {
-    return this.postJson('/predict/batch', { vectors });
+  async predictBatch(
+    vectors: FeatureVectorPayload[],
+    modelName?: string,
+  ): Promise<MlPredictionResponse[]> {
+    return this.postJson('/predict/batch', { vectors, modelName });
   }
 
   private async getJson<T>(path: string): Promise<T> {
