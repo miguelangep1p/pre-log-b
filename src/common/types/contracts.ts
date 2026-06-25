@@ -57,6 +57,8 @@ export interface OrderPreview extends CanonicalOrderRecord {
   availability: OrderAvailability;
 }
 
+export type StorageStatus = 'stored' | 'failed';
+
 export interface DatasetValidationResult {
   uploadId: string;
   filename: string;
@@ -73,6 +75,10 @@ export interface DatasetValidationResult {
   errors: string[];
   coverage: DatasetCoverage;
   previewRows: OrderPreview[];
+  storageKey: string | null;
+  contentType: string | null;
+  fileSizeBytes: number | null;
+  storageStatus: StorageStatus | null;
 }
 
 export interface UploadManifestEntry {
@@ -90,6 +96,10 @@ export interface UploadManifestEntry {
   warnings: string[];
   errors: string[];
   coverage: DatasetCoverage;
+  storageKey: string | null;
+  contentType: string | null;
+  fileSizeBytes: number | null;
+  storageStatus: StorageStatus | null;
 }
 
 export interface DatasetMetadata {

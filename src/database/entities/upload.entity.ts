@@ -45,4 +45,16 @@ export class UploadEntity {
 
   @Column({ name: 'coverage_json', type: 'jsonb' })
   coverage!: DatasetCoverage;
+
+  @Column({ name: 'storage_key', type: 'text', nullable: true })
+  storageKey!: string | null;
+
+  @Column({ name: 'content_type', type: 'text', nullable: true })
+  contentType!: string | null;
+
+  @Column({ name: 'file_size_bytes', type: 'integer', nullable: true })
+  fileSizeBytes!: number | null;
+
+  @Column({ name: 'storage_status', type: 'text', nullable: true })
+  storageStatus!: string | null;
 }

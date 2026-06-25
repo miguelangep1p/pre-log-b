@@ -1,4 +1,12 @@
 import { Injectable } from '@nestjs/common';
+
+const R2_ENV_KEYS = [
+  'R2_ACCOUNT_ID',
+  'R2_ACCESS_KEY_ID',
+  'R2_SECRET_ACCESS_KEY',
+  'R2_BUCKET_NAME',
+] as const;
+
 @Injectable()
 export class AppConfigService {
   get port(): number {
@@ -35,6 +43,46 @@ export class AppConfigService {
 
   get authTestMode(): boolean {
     return this.readBoolean('AUTH_TEST_MODE');
+  }
+
+  get r2AccountId(): string {
+    return this.requireEnv('R2_ACCOUNT_ID');
+  }
+
+  get r2AccessKeyId(): string {
+    return this.requireEnv('R2_ACCESS_KEY_ID');
+  }
+
+  get r2SecretAccessKey(): string {
+    return this.requireEnv('R2_SECRET_ACCESS_KEY');
+  }
+
+  get r2BucketName(): string {
+    return this.requireEnv('R2_BUCKET_NAME');
+  }
+
+  get r2Endpoint(): string {
+    const explicit = process.env.R2_ENDPOINT?.trim();
+    if (explicit) {
+      return explicit.replace(/\/$/, '');
+    }
+
+    return `https://${this.r2AccountId}.r2.cloudflarestorage.com`;
+  }
+
+  assertR2Configured(): void {
+    const missing = R2_ENV_KEYS.filter((key) => !process.env[key]?.trim());
+    if (missing.length > 0) {
+      throw new Error(`Missing required R2 configuration: ${missing.join(', ')}`);
+    }
+  }
+
+  private requireEnv(key: string): string {
+    const value = process.env[key]?.trim();
+    if (!value) {
+      throw new Error(`Missing required environment variable: ${key}`);
+    }
+    return value;
   }
 
   private readBoolean(key: string): boolean {

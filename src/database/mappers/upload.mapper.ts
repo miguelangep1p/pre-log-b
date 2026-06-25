@@ -17,6 +17,10 @@ export function mapUploadEntityToManifest(entity: UploadEntity): UploadManifestE
     warnings: entity.warnings,
     errors: entity.errors,
     coverage: entity.coverage,
+    storageKey: entity.storageKey,
+    contentType: entity.contentType,
+    fileSizeBytes: entity.fileSizeBytes,
+    storageStatus: entity.storageStatus as UploadManifestEntry['storageStatus'],
   };
 }
 
@@ -36,5 +40,9 @@ export function mapManifestToUploadEntity(entry: UploadManifestEntry): UploadEnt
   entity.warnings = entry.warnings;
   entity.errors = entry.errors;
   entity.coverage = entry.coverage;
+  entity.storageKey = entry.storageKey;
+  entity.contentType = entry.contentType;
+  entity.fileSizeBytes = entry.fileSizeBytes;
+  entity.storageStatus = entry.storageStatus;
   return entity;
 }

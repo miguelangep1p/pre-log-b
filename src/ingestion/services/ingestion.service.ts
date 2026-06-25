@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { parse as parseCsv } from 'csv-parse/sync';
 import { readSheet } from 'read-excel-file/node';
 
@@ -14,6 +14,9 @@ import { buildDatasetCoverage, getOrderAvailability, getOrderCompleteness } from
 import { parseDatasetFilename } from '../../common/utils/filename';
 import { OrdersRepository } from '../../database/repositories/orders.repository';
 import { UploadsRepository } from '../../database/repositories/uploads.repository';
+import { STORAGE_PORT } from '../../storage/storage.port';
+import type { StoragePort } from '../../storage/storage.port';
+import { buildUploadStorageKey } from '../../storage/utils/storage-key';
 
 type RawRow = Record<string, unknown>;
 
@@ -22,6 +25,7 @@ export class IngestionService {
   constructor(
     private readonly ordersRepository: OrdersRepository,
     private readonly uploadsRepository: UploadsRepository,
+    @Inject(STORAGE_PORT) private readonly storage: StoragePort,
   ) {}
 
   async ingestFile(
@@ -60,10 +64,29 @@ export class IngestionService {
       acceptedRecords.push(record);
     });
 
+    if (acceptedRecords.length === 0) {
+      throw new BadRequestException('The uploaded file does not contain valid Order Id values');
+    }
+
     if (!filenameInfo.isValid) {
       warnings.push(
         'Filename does not match the required pattern: dataset_YYYY.csv or dataset_YYYY-MM.xlsx',
       );
+    }
+
+    const storageKey = buildUploadStorageKey(uploadId, file.originalname);
+    const contentType = this.resolveContentType(file.originalname);
+
+    try {
+      await this.storage.putObject({
+        key: storageKey,
+        body: file.buffer,
+        contentType,
+      });
+    } catch (storageError) {
+      const message =
+        storageError instanceof Error ? storageError.message : 'Failed to store file in R2';
+      throw new InternalServerErrorException(`R2 storage failed: ${message}`);
     }
 
     const upsertSummary = await this.ordersRepository.upsertMany(acceptedRecords, uploadId);
@@ -86,6 +109,10 @@ export class IngestionService {
       errors,
       coverage,
       previewRows: acceptedRecords.slice(0, 5).map((record) => this.toPreview(record)),
+      storageKey,
+      contentType,
+      fileSizeBytes: file.size,
+      storageStatus: 'stored',
     };
 
     const manifestEntry: UploadManifestEntry = {
@@ -103,11 +130,26 @@ export class IngestionService {
       warnings,
       errors,
       coverage,
+      storageKey,
+      contentType,
+      fileSizeBytes: file.size,
+      storageStatus: 'stored',
     };
 
     await this.uploadsRepository.create(manifestEntry);
 
     return result;
+  }
+
+  private resolveContentType(filename: string): string {
+    const lowerName = filename.toLowerCase();
+    if (lowerName.endsWith('.csv')) {
+      return 'text/csv';
+    }
+    if (lowerName.endsWith('.xlsx')) {
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    }
+    return 'application/octet-stream';
   }
 
   private async parseRows(file: Express.Multer.File): Promise<RawRow[]> {
