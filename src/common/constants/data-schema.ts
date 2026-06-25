@@ -39,5 +39,5 @@ export const MODULE_FIELDS = {
     'orderRegion',
     'market',
   ],
-  customerDeterioration: ['orderId', 'customerId', 'customerSegment', 'lateDeliveryRisk'],
+  customerDeterioration: ['orderId', 'customerId', 'orderDate', 'customerSegment', 'lateDeliveryRisk'],
 } as const;

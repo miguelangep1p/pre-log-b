@@ -70,6 +70,7 @@ export class OrdersRepository {
           where: {
             orderId: Not(IsNull()),
             customerId: Not(IsNull()),
+            orderDate: Not(IsNull()),
             customerSegment: Not(IsNull()),
             lateDeliveryRisk: Not(IsNull()),
           },

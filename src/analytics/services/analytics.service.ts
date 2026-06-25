@@ -17,6 +17,7 @@ type CustomerStatus = 'En Deterioro' | 'En Riesgo' | 'Estable';
 
 const LATE_DELIVERY_MODEL_NAME = 'late-delivery-rf';
 const FINANCIAL_IMPACT_MODEL_NAME = 'benefit-impact-rf';
+const CUSTOMER_DETERIORATION_MODEL_NAME = 'customer-deterioration-rf';
 
 @Injectable()
 export class AnalyticsService {
@@ -242,40 +243,30 @@ export class AnalyticsService {
     const sortBy = query.sortBy ?? 'retrasos';
 
     const orders = await this.ordersRepository.findAll();
-    const customerMap = new Map<
-      string,
-      { segment: string | null; totalOrders: number; delays: number }
-    >();
+    const customerProfiles = this.buildCustomerProfiles(orders);
+    if (customerProfiles.length === 0) {
+      return this.emptyCustomerDeterioration(page, pageSize);
+    }
 
-    orders.forEach((order) => {
-      const key = order.customerId ?? 'UNKNOWN';
-      const current = customerMap.get(key);
-      if (current) {
-        current.totalOrders += 1;
-        current.delays += order.lateDeliveryRisk ?? 0;
-      } else {
-        customerMap.set(key, {
-          segment: order.customerSegment,
-          totalOrders: 1,
-          delays: order.lateDeliveryRisk ?? 0,
-        });
-      }
-    });
+    const predictions = await this.mlService.predictBatch(
+      customerProfiles.map((profile) => this.toCustomerDeteriorationVector(profile)),
+      CUSTOMER_DETERIORATION_MODEL_NAME,
+    );
+    if (predictions.length !== customerProfiles.length) {
+      throw new InternalServerErrorException(
+        'FastAPI ML response size does not match the requested customer-deterioration batch.',
+      );
+    }
 
-    const frequencies = [...customerMap.values()].map((item) => item.totalOrders).sort((a, b) => a - b);
-    const p33 = frequencies[Math.floor(frequencies.length * 0.33)] ?? 0;
-    const p66 = frequencies[Math.floor(frequencies.length * 0.66)] ?? 0;
-
-    const customers = [...customerMap.entries()].map(([customerId, value]) => {
-      const status = this.getCustomerStatus(value.totalOrders, value.delays, p33, p66);
-
+    const customers = customerProfiles.map((profile, index) => {
+      const prediction = this.asClassificationResponse(predictions[index]);
       return {
-        customerId,
-        segment: value.segment,
-        totalOrders: value.totalOrders,
-        accumulatedDelays: value.delays,
-        purchaseFrequency: value.totalOrders,
-        status,
+        customerId: profile.customerId,
+        segment: profile.segment,
+        totalOrders: profile.totalOrders,
+        accumulatedDelays: profile.accumulatedDelays,
+        purchaseFrequency: profile.purchaseFrequency,
+        status: this.toCustomerStatus(prediction.riskLevel),
       };
     });
 
@@ -353,21 +344,6 @@ export class AnalyticsService {
     return 'LOW';
   }
 
-  private getCustomerStatus(
-    totalOrders: number,
-    delays: number,
-    p33: number,
-    p66: number,
-  ): CustomerStatus {
-    if (delays >= 2 && totalOrders <= p33) {
-      return 'En Deterioro';
-    }
-    if (delays >= 2 && totalOrders <= p66) {
-      return 'En Riesgo';
-    }
-    return 'Estable';
-  }
-
   private unique(values: Array<string | null | undefined>) {
     return [...new Set(values.filter((item): item is string => Boolean(item)))];
   }
@@ -402,6 +378,19 @@ export class AnalyticsService {
     };
   }
 
+  private toCustomerDeteriorationVector(profile: CustomerProfile): FeatureVectorPayload {
+    return {
+      entityType: 'client',
+      entityId: profile.customerId,
+      features: {
+        retrasos_acumulados_cliente: profile.accumulatedDelays,
+        dias_entre_compras: profile.daysBetweenOrders,
+        frecuencia_compra: profile.purchaseFrequency,
+        'Customer Segment': profile.segment,
+      },
+    };
+  }
+
   private asRegressionResponse(
     response: MlPredictionResponse,
   ): MlRegressionPredictionResponse {
@@ -428,6 +417,18 @@ export class AnalyticsService {
       return 'MEDIUM';
     }
     return 'LOW';
+  }
+
+  private toCustomerStatus(
+    riskLevel: MlClassificationPredictionResponse['riskLevel'],
+  ): CustomerStatus {
+    if (riskLevel === 'critical' || riskLevel === 'high') {
+      return 'En Deterioro';
+    }
+    if (riskLevel === 'medium') {
+      return 'En Riesgo';
+    }
+    return 'Estable';
   }
 
   private buildImpactThresholds(values: number[]) {
@@ -484,4 +485,113 @@ export class AnalyticsService {
       },
     };
   }
+
+  private emptyCustomerDeterioration(page: number, pageSize: number) {
+    return {
+      summary: {
+        total: 0,
+        enDeterioro: 0,
+        enRiesgo: 0,
+        estable: 0,
+      },
+      chartData: [] as Array<{ name: string; value: number }>,
+      filters: {
+        segments: [] as string[],
+      },
+      rows: [] as Array<{
+        customerId: string;
+        segment: string | null;
+        totalOrders: number;
+        accumulatedDelays: number;
+        purchaseFrequency: number;
+        status: CustomerStatus;
+      }>,
+      pagination: {
+        page,
+        pageSize,
+        total: 0,
+      },
+    };
+  }
+
+  private buildCustomerProfiles(orders: CanonicalOrderRecord[]): CustomerProfile[] {
+    const grouped = new Map<string, CanonicalOrderRecord[]>();
+
+    for (const order of orders) {
+      if (
+        !order.customerId ||
+        !order.customerSegment ||
+        !order.orderDate ||
+        order.lateDeliveryRisk === null
+      ) {
+        continue;
+      }
+
+      const current = grouped.get(order.customerId);
+      if (current) {
+        current.push(order);
+      } else {
+        grouped.set(order.customerId, [order]);
+      }
+    }
+
+    return [...grouped.entries()].map(([customerId, customerOrders]) => {
+      const sortedOrders = [...customerOrders].sort((a, b) =>
+        (a.orderDate ?? '').localeCompare(b.orderDate ?? ''),
+      );
+      const accumulatedDelays = sortedOrders.reduce(
+        (sum, order) => sum + (order.lateDeliveryRisk ?? 0),
+        0,
+      );
+      const daysBetweenOrders = this.calculateAverageDaysBetweenOrders(sortedOrders);
+
+      return {
+        customerId,
+        segment: sortedOrders[sortedOrders.length - 1]?.customerSegment ?? null,
+        totalOrders: sortedOrders.length,
+        accumulatedDelays,
+        daysBetweenOrders,
+        purchaseFrequency: sortedOrders.length,
+      };
+    }).filter((profile): profile is CustomerProfile => profile.segment !== null);
+  }
+
+  private calculateAverageDaysBetweenOrders(orders: CanonicalOrderRecord[]): number {
+    if (orders.length < 2) {
+      return 0;
+    }
+
+    const gaps: number[] = [];
+    for (let index = 1; index < orders.length; index += 1) {
+      const previousDate = orders[index - 1].orderDate;
+      const currentDate = orders[index].orderDate;
+      if (!previousDate || !currentDate) {
+        continue;
+      }
+
+      const previous = Date.parse(previousDate);
+      const current = Date.parse(currentDate);
+      if (Number.isNaN(previous) || Number.isNaN(current)) {
+        continue;
+      }
+
+      gaps.push(Math.max((current - previous) / 86400000, 0));
+    }
+
+    if (gaps.length === 0) {
+      return 0;
+    }
+
+    const average = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length;
+    return Number(average.toFixed(2));
+  }
+}
+
+interface CustomerProfile {
+  customerId: string;
+  segment: string;
+  totalOrders: number;
+  accumulatedDelays: number;
+  daysBetweenOrders: number;
+  purchaseFrequency: number;
 }

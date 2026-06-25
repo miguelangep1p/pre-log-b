@@ -114,6 +114,15 @@ describe('AnalyticsService', () => {
         ];
       }
 
+      if (modelName === 'customer-deterioration-rf') {
+        return [
+          { probability: 0.78, riskLevel: 'high', mainFactor: 'retrasos_acumulados_cliente', recommendation: '' },
+          { probability: 0.56, riskLevel: 'medium', mainFactor: 'retrasos_acumulados_cliente', recommendation: '' },
+          { probability: 0.12, riskLevel: 'low', mainFactor: 'frecuencia_compra', recommendation: '' },
+          { probability: 0.83, riskLevel: 'critical', mainFactor: 'retrasos_acumulados_cliente', recommendation: '' },
+        ];
+      }
+
       return [
         { probability: 0.91, riskLevel: 'critical', mainFactor: 'Market', recommendation: '' },
         { probability: 0.44, riskLevel: 'medium', mainFactor: 'Market', recommendation: '' },
@@ -141,6 +150,8 @@ describe('AnalyticsService', () => {
   it('computes customer deterioration buckets', async () => {
     const result = await service.getCustomerDeterioration({});
     expect(result.summary.total).toBe(4);
-    expect(result.summary.enRiesgo + result.summary.enDeterioro + result.summary.estable).toBe(4);
+    expect(result.summary.enDeterioro).toBe(2);
+    expect(result.summary.enRiesgo).toBe(1);
+    expect(result.summary.estable).toBe(1);
   });
 });
