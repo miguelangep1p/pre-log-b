@@ -16,8 +16,55 @@ type RiskLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 type ImpactLevel = 'Alto' | 'Medio' | 'Bajo';
 type CustomerStatus = 'En Deterioro' | 'En Riesgo' | 'Estable';
 
+type LateDeliveryEnrichedRow = {
+  orderId: string;
+  region: string | null;
+  shippingMode: string | null;
+  daysReal: number | null;
+  daysScheduled: number | null;
+  difference: number;
+  riskLevel: RiskLevel;
+  completeness: number;
+  availability: ReturnType<typeof getOrderAvailability>;
+};
+
+type FinancialImpactEnrichedRow = {
+  orderId: string;
+  sales: number | null;
+  benefit: number | null;
+  profit: number | null;
+  profitabilityRatio: number;
+  predictedValue: number;
+  potentialLoss: number;
+  riskLevel: RiskLevel;
+  shippingMode: string | null;
+  critical: boolean;
+  completeness: number;
+  availability: ReturnType<typeof getOrderAvailability>;
+  impact: ImpactLevel;
+};
+
+type CustomerDeteriorationEnrichedRow = {
+  customerId: string;
+  segment: string | null;
+  totalOrders: number;
+  accumulatedDelays: number;
+  purchaseFrequency: number;
+  status: CustomerStatus;
+};
+
 @Injectable()
 export class AnalyticsService {
+  private readonly cache: {
+    lateDelivery: { fingerprint: string; rows: LateDeliveryEnrichedRow[] } | null;
+    financialImpact: { fingerprint: string; rows: FinancialImpactEnrichedRow[] } | null;
+    customerDeterioration: { fingerprint: string; customers: CustomerDeteriorationEnrichedRow[] } | null;
+  } = {
+    lateDelivery: null,
+    financialImpact: null,
+    customerDeterioration: null,
+  };
+
   constructor(
     private readonly ordersRepository: OrdersRepository,
     private readonly mlService: MlService,
@@ -59,23 +106,8 @@ export class AnalyticsService {
     const minDiff = Number(query.minDifference ?? -5);
     const maxDiff = Number(query.maxDifference ?? 10);
 
-    const orders = await this.ordersRepository.findAll();
-    const enriched = orders.map((order) => {
-      const difference =
-        (order.daysShippingReal ?? 0) - (order.daysShipmentScheduled ?? 0);
-      const riskLevel = this.getRiskLevel(order);
-      return {
-        orderId: order.orderId,
-        region: order.orderRegion,
-        shippingMode: order.shippingMode,
-        daysReal: order.daysShippingReal,
-        daysScheduled: order.daysShipmentScheduled,
-        difference,
-        riskLevel,
-        completeness: getOrderCompleteness(order),
-        availability: getOrderAvailability(order),
-      };
-    });
+    const fingerprint = await this.getDatasetFingerprint();
+    const enriched = await this.getLateDeliveryRows(fingerprint);
 
     const filtered = enriched.filter((row) => {
       if (riskFilter !== 'Todos' && row.riskLevel !== riskFilter) return false;
@@ -130,10 +162,159 @@ export class AnalyticsService {
     const salesMin = Number(query.salesMin ?? 0);
     const salesMax = Number(query.salesMax ?? Number.MAX_SAFE_INTEGER);
 
+    const fingerprint = await this.getDatasetFingerprint();
+    const withImpact = await this.getFinancialImpactRows(fingerprint);
+    if (withImpact.length === 0) {
+      return this.emptyFinancialImpact(page, pageSize);
+    }
+
+    const filtered = withImpact.filter((row) => {
+      if (impactFilter !== 'Todos' && row.impact !== impactFilter) return false;
+      if (priorityFilter === 'Crítico' && !row.critical) return false;
+      if (priorityFilter === 'No crítico' && row.critical) return false;
+      if (shippingModeFilter !== 'Todos' && row.shippingMode !== shippingModeFilter) return false;
+      if (row.potentialLoss < lossMin || row.potentialLoss > lossMax) return false;
+      if ((row.sales ?? 0) < salesMin || (row.sales ?? 0) > salesMax) return false;
+      return true;
+    });
+
+    const totalLoss = filtered.reduce((sum, row) => sum + row.potentialLoss, 0);
+    const critical = filtered.filter((row) => row.critical).length;
+    const avgRatio =
+      filtered.length > 0
+        ? filtered.reduce((sum, row) => sum + row.profitabilityRatio, 0) / filtered.length
+        : 0;
+
+    const sorted = filtered.sort((a, b) => b.potentialLoss - a.potentialLoss);
+
+    return {
+      summary: {
+        totalLoss,
+        critical,
+        avgRatio,
+      },
+      chartData: sorted.slice(0, 500).map((row) => ({
+        x: row.potentialLoss,
+        y: row.profitabilityRatio,
+        impact: row.impact,
+        orderId: row.orderId,
+      })),
+      filters: {
+        shippingModes: this.unique(filtered.map((row) => row.shippingMode).filter(Boolean)),
+      },
+      rows: this.paginate(sorted, page, pageSize),
+      pagination: {
+        page,
+        pageSize,
+        total: sorted.length,
+      },
+    };
+  }
+
+  async getCustomerDeterioration(query: Record<string, string | undefined>) {
+    const page = Number(query.page ?? 1);
+    const pageSize = Number(query.pageSize ?? 50);
+    const statusFilter = query.status ?? 'Todos';
+    const segmentFilter = query.segment ?? 'Todos';
+    const minDelays = Number(query.minDelays ?? 0);
+    const sortBy = query.sortBy ?? 'retrasos';
+
+    const fingerprint = await this.getDatasetFingerprint();
+    const customers = await this.getCustomerDeteriorationRows(fingerprint);
+    if (customers.length === 0) {
+      return this.emptyCustomerDeterioration(page, pageSize);
+    }
+
+    const filtered = customers.filter((row) => {
+      if (statusFilter !== 'Todos' && row.status !== statusFilter) return false;
+      if (segmentFilter !== 'Todos' && row.segment !== segmentFilter) return false;
+      if (row.accumulatedDelays < minDelays) return false;
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      if (sortBy === 'frecuencia') {
+        return b.purchaseFrequency - a.purchaseFrequency;
+      }
+      if (sortBy === 'customerId') {
+        return a.customerId.localeCompare(b.customerId);
+      }
+      return b.accumulatedDelays - a.accumulatedDelays;
+    });
+
+    const total = filtered.length;
+    const enDeterioro = filtered.filter((row) => row.status === 'En Deterioro').length;
+    const enRiesgo = filtered.filter((row) => row.status === 'En Riesgo').length;
+    const estable = filtered.filter((row) => row.status === 'Estable').length;
+
+    return {
+      summary: {
+        total,
+        enDeterioro,
+        enRiesgo,
+        estable,
+      },
+      chartData: [
+        { name: 'En Deterioro', value: enDeterioro },
+        { name: 'En Riesgo', value: enRiesgo },
+        { name: 'Estable', value: estable },
+      ],
+      filters: {
+        segments: this.unique(filtered.map((row) => row.segment).filter(Boolean)),
+      },
+      rows: this.paginate(filtered, page, pageSize),
+      pagination: {
+        page,
+        pageSize,
+        total,
+      },
+    };
+  }
+
+  private async getDatasetFingerprint(): Promise<string> {
+    const [lastUpdatedAt, rowCount] = await Promise.all([
+      this.ordersRepository.lastUpdatedAt(),
+      this.ordersRepository.count(),
+    ]);
+    return `${lastUpdatedAt ?? 'empty'}:${rowCount}`;
+  }
+
+  private async getLateDeliveryRows(fingerprint: string): Promise<LateDeliveryEnrichedRow[]> {
+    if (this.cache.lateDelivery?.fingerprint === fingerprint) {
+      return this.cache.lateDelivery.rows;
+    }
+
+    const orders = await this.ordersRepository.findAll();
+    const rows = orders.map((order) => {
+      const difference =
+        (order.daysShippingReal ?? 0) - (order.daysShipmentScheduled ?? 0);
+      return {
+        orderId: order.orderId,
+        region: order.orderRegion,
+        shippingMode: order.shippingMode,
+        daysReal: order.daysShippingReal,
+        daysScheduled: order.daysShipmentScheduled,
+        difference,
+        riskLevel: this.getRiskLevel(order),
+        completeness: getOrderCompleteness(order),
+        availability: getOrderAvailability(order),
+      };
+    });
+
+    this.cache.lateDelivery = { fingerprint, rows };
+    return rows;
+  }
+
+  private async getFinancialImpactRows(fingerprint: string): Promise<FinancialImpactEnrichedRow[]> {
+    if (this.cache.financialImpact?.fingerprint === fingerprint) {
+      return this.cache.financialImpact.rows;
+    }
+
     const orders = await this.ordersRepository.findAll();
     const benefitImpactEligible = this.featureEngineeringService.buildBenefitImpactVectors(orders);
     if (benefitImpactEligible.length === 0) {
-      return this.emptyFinancialImpact(page, pageSize);
+      this.cache.financialImpact = { fingerprint, rows: [] };
+      return [];
     }
 
     const lateDeliveryEligible = this.featureEngineeringService.buildLateDeliveryVectors(
@@ -189,7 +370,7 @@ export class AnalyticsService {
     });
 
     const thresholds = this.buildImpactThresholds(enriched.map((row) => row.potentialLoss));
-    const withImpact = enriched.map((row) => {
+    const rows = enriched.map((row) => {
       const impact = this.toImpactLevel(row.potentialLoss, thresholds);
       const critical = row.riskLevel === 'HIGH' && impact === 'Alto';
       return {
@@ -199,61 +380,22 @@ export class AnalyticsService {
       };
     });
 
-    const filtered = withImpact.filter((row) => {
-      if (impactFilter !== 'Todos' && row.impact !== impactFilter) return false;
-      if (priorityFilter === 'Crítico' && !row.critical) return false;
-      if (priorityFilter === 'No crítico' && row.critical) return false;
-      if (shippingModeFilter !== 'Todos' && row.shippingMode !== shippingModeFilter) return false;
-      if (row.potentialLoss < lossMin || row.potentialLoss > lossMax) return false;
-      if ((row.sales ?? 0) < salesMin || (row.sales ?? 0) > salesMax) return false;
-      return true;
-    });
-
-    const totalLoss = filtered.reduce((sum, row) => sum + row.potentialLoss, 0);
-    const critical = filtered.filter((row) => row.critical).length;
-    const avgRatio =
-      filtered.length > 0
-        ? filtered.reduce((sum, row) => sum + row.profitabilityRatio, 0) / filtered.length
-        : 0;
-
-    const sorted = filtered.sort((a, b) => b.potentialLoss - a.potentialLoss);
-
-    return {
-      summary: {
-        totalLoss,
-        critical,
-        avgRatio,
-      },
-      chartData: sorted.slice(0, 500).map((row) => ({
-        x: row.potentialLoss,
-        y: row.profitabilityRatio,
-        impact: row.impact,
-        orderId: row.orderId,
-      })),
-      filters: {
-        shippingModes: this.unique(filtered.map((row) => row.shippingMode).filter(Boolean)),
-      },
-      rows: this.paginate(sorted, page, pageSize),
-      pagination: {
-        page,
-        pageSize,
-        total: sorted.length,
-      },
-    };
+    this.cache.financialImpact = { fingerprint, rows };
+    return rows;
   }
 
-  async getCustomerDeterioration(query: Record<string, string | undefined>) {
-    const page = Number(query.page ?? 1);
-    const pageSize = Number(query.pageSize ?? 50);
-    const statusFilter = query.status ?? 'Todos';
-    const segmentFilter = query.segment ?? 'Todos';
-    const minDelays = Number(query.minDelays ?? 0);
-    const sortBy = query.sortBy ?? 'retrasos';
+  private async getCustomerDeteriorationRows(
+    fingerprint: string,
+  ): Promise<CustomerDeteriorationEnrichedRow[]> {
+    if (this.cache.customerDeterioration?.fingerprint === fingerprint) {
+      return this.cache.customerDeterioration.customers;
+    }
 
     const orders = await this.ordersRepository.findAll();
     const customerVectors = this.featureEngineeringService.buildCustomerDeteriorationVectors(orders);
     if (customerVectors.length === 0) {
-      return this.emptyCustomerDeterioration(page, pageSize);
+      this.cache.customerDeterioration = { fingerprint, customers: [] };
+      return [];
     }
 
     const predictions = await this.mlService.predictBatch(
@@ -278,50 +420,8 @@ export class AnalyticsService {
       };
     });
 
-    const filtered = customers.filter((row) => {
-      if (statusFilter !== 'Todos' && row.status !== statusFilter) return false;
-      if (segmentFilter !== 'Todos' && row.segment !== segmentFilter) return false;
-      if (row.accumulatedDelays < minDelays) return false;
-      return true;
-    });
-
-    filtered.sort((a, b) => {
-      if (sortBy === 'frecuencia') {
-        return b.purchaseFrequency - a.purchaseFrequency;
-      }
-      if (sortBy === 'customerId') {
-        return a.customerId.localeCompare(b.customerId);
-      }
-      return b.accumulatedDelays - a.accumulatedDelays;
-    });
-
-    const total = filtered.length;
-    const enDeterioro = filtered.filter((row) => row.status === 'En Deterioro').length;
-    const enRiesgo = filtered.filter((row) => row.status === 'En Riesgo').length;
-    const estable = filtered.filter((row) => row.status === 'Estable').length;
-
-    return {
-      summary: {
-        total,
-        enDeterioro,
-        enRiesgo,
-        estable,
-      },
-      chartData: [
-        { name: 'En Deterioro', value: enDeterioro },
-        { name: 'En Riesgo', value: enRiesgo },
-        { name: 'Estable', value: estable },
-      ],
-      filters: {
-        segments: this.unique(filtered.map((row) => row.segment).filter(Boolean)),
-      },
-      rows: this.paginate(filtered, page, pageSize),
-      pagination: {
-        page,
-        pageSize,
-        total,
-      },
-    };
+    this.cache.customerDeterioration = { fingerprint, customers };
+    return customers;
   }
 
   private groupTotals(records: CanonicalOrderRecord[], field: keyof CanonicalOrderRecord) {

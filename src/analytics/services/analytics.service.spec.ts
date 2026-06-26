@@ -1,5 +1,6 @@
 import { AnalyticsService } from './analytics.service';
 import { CanonicalOrderRecord } from '../../common/types/contracts';
+import { FeatureEngineeringService } from '../../ml/services/feature-engineering.service';
 
 const orders: CanonicalOrderRecord[] = [
   {
@@ -100,9 +101,15 @@ const orders: CanonicalOrderRecord[] = [
 ];
 
 describe('AnalyticsService', () => {
-  const service = new AnalyticsService({
+  const ordersRepository = {
     findAll: async () => orders,
-  } as never, {
+    lastUpdatedAt: async () => '2025-01-01T00:00:00.000Z',
+    count: async () => orders.length,
+  };
+
+  const service = new AnalyticsService(
+    ordersRepository as never,
+    {
     predictBatch: async (_vectors: unknown[], modelName?: string) => {
       if (modelName === 'benefit-impact-rf') {
         return [
@@ -131,7 +138,9 @@ describe('AnalyticsService', () => {
         { probability: 0.11, riskLevel: 'low', mainFactor: 'Market', recommendation: '' },
       ];
     },
-  } as never);
+  } as never,
+    new FeatureEngineeringService(),
+  );
 
   it('computes late delivery summary', async () => {
     const result = await service.getLateDelivery({});
