@@ -1,19 +1,18 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 
-import { getOrderAvailability } from '../../common/utils/coverage';
 import { CanonicalOrderRecord, PredictionResult } from '../../common/types/contracts';
 import { OrdersRepository } from '../../database/repositories/orders.repository';
+import { ML_MODEL_NAMES } from '../../ml/constants/ml-features';
+import { FeatureEngineeringService } from '../../ml/services/feature-engineering.service';
 import { MlService } from '../../ml/services/ml.service';
-import { FeatureVectorPayload } from '../../ml/types/feature-vector.type';
 import { MlPredictionResponse } from '../../ml/types/ml-prediction-response.type';
-
-const LATE_DELIVERY_MODEL_NAME = 'late-delivery-rf';
 
 @Injectable()
 export class PredictionService {
   constructor(
     private readonly ordersRepository: OrdersRepository,
     private readonly mlService: MlService,
+    private readonly featureEngineeringService: FeatureEngineeringService,
   ) {}
 
   async getPredictivePrioritization(): Promise<PredictionResult[]> {
@@ -23,42 +22,35 @@ export class PredictionService {
       return [];
     }
 
-    const eligibleOrders = orders.filter((order) => getOrderAvailability(order).lateDelivery);
-    if (eligibleOrders.length === 0) {
+    const eligible = this.featureEngineeringService.buildLateDeliveryVectors(orders);
+    if (eligible.length === 0) {
       return [];
     }
 
-    const vectors = eligibleOrders.map((order) => this.toLateDeliveryVector(order));
-    const predictions = await this.mlService.predictBatch(vectors, LATE_DELIVERY_MODEL_NAME);
-    if (predictions.length !== eligibleOrders.length) {
+    const predictions = await this.mlService.predictBatch(
+      eligible.map((item) => item.vector),
+      ML_MODEL_NAMES.lateDelivery,
+    );
+    if (predictions.length !== eligible.length) {
       throw new InternalServerErrorException(
         'FastAPI ML response size does not match the requested late-delivery batch.',
       );
     }
 
-    return eligibleOrders
-      .map((order, index) => this.toPrediction(order, predictions[index]))
+    return eligible
+      .map((item, index) => this.toPrediction(item.order, predictions[index]))
       .sort((a, b) => b.probability - a.probability)
       .slice(0, 20);
   }
 
-  private toLateDeliveryVector(order: CanonicalOrderRecord): FeatureVectorPayload {
-    return {
-      entityType: 'order',
-      entityId: order.orderId,
-      features: {
-        'Days for shipment (scheduled)': order.daysShipmentScheduled!,
-        'Order Region': order.orderRegion!,
-        Market: order.market!,
-        'Shipping Mode': order.shippingMode!,
-      },
-    };
-  }
-
   private toPrediction(order: CanonicalOrderRecord, mlPrediction: MlPredictionResponse): PredictionResult {
+    if (!('probability' in mlPrediction)) {
+      throw new InternalServerErrorException('Expected classification response from late-delivery model.');
+    }
+
     return {
       id: `prediction-${order.orderId}`,
-      modelName: LATE_DELIVERY_MODEL_NAME,
+      modelName: ML_MODEL_NAMES.lateDelivery,
       targetType: 'order',
       targetId: order.orderId,
       clientName: order.customerId ?? 'Cliente sin identificar',

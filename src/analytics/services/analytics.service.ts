@@ -2,9 +2,10 @@ import { Injectable, InternalServerErrorException } from '@nestjs/common';
 
 import { CanonicalOrderRecord } from '../../common/types/contracts';
 import { getOrderAvailability, getOrderCompleteness } from '../../common/utils/coverage';
+import { ML_MODEL_NAMES } from '../../ml/constants/ml-features';
+import { FeatureEngineeringService } from '../../ml/services/feature-engineering.service';
 import { OrdersRepository } from '../../database/repositories/orders.repository';
 import { MlService } from '../../ml/services/ml.service';
-import { FeatureVectorPayload } from '../../ml/types/feature-vector.type';
 import {
   MlClassificationPredictionResponse,
   MlPredictionResponse,
@@ -15,15 +16,12 @@ type RiskLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 type ImpactLevel = 'Alto' | 'Medio' | 'Bajo';
 type CustomerStatus = 'En Deterioro' | 'En Riesgo' | 'Estable';
 
-const LATE_DELIVERY_MODEL_NAME = 'late-delivery-rf';
-const FINANCIAL_IMPACT_MODEL_NAME = 'benefit-impact-rf';
-const CUSTOMER_DETERIORATION_MODEL_NAME = 'customer-deterioration-rf';
-
 @Injectable()
 export class AnalyticsService {
   constructor(
     private readonly ordersRepository: OrdersRepository,
     private readonly mlService: MlService,
+    private readonly featureEngineeringService: FeatureEngineeringService,
   ) {}
 
   async getDashboard() {
@@ -133,50 +131,60 @@ export class AnalyticsService {
     const salesMax = Number(query.salesMax ?? Number.MAX_SAFE_INTEGER);
 
     const orders = await this.ordersRepository.findAll();
-    const eligibleOrders = orders.filter((order) => getOrderAvailability(order).financialImpact);
-    if (eligibleOrders.length === 0) {
+    const benefitImpactEligible = this.featureEngineeringService.buildBenefitImpactVectors(orders);
+    if (benefitImpactEligible.length === 0) {
       return this.emptyFinancialImpact(page, pageSize);
     }
 
-    const impactPredictions = await this.mlService.predictBatch(
-      eligibleOrders.map((order) => this.toFinancialImpactVector(order)),
-      FINANCIAL_IMPACT_MODEL_NAME,
-    );
-    const riskPredictions = await this.mlService.predictBatch(
-      eligibleOrders.map((order) => this.toLateDeliveryVector(order)),
-      LATE_DELIVERY_MODEL_NAME,
+    const lateDeliveryEligible = this.featureEngineeringService.buildLateDeliveryVectors(
+      benefitImpactEligible.map((item) => item.order),
     );
 
-    if (
-      impactPredictions.length !== eligibleOrders.length ||
-      riskPredictions.length !== eligibleOrders.length
-    ) {
+    const impactPredictions = await this.mlService.predictBatch(
+      benefitImpactEligible.map((item) => item.vector),
+      ML_MODEL_NAMES.benefitImpact,
+    );
+    const riskPredictions = await this.mlService.predictBatch(
+      lateDeliveryEligible.map((item) => item.vector),
+      ML_MODEL_NAMES.lateDelivery,
+    );
+
+    if (impactPredictions.length !== benefitImpactEligible.length) {
       throw new InternalServerErrorException(
         'FastAPI ML response size does not match the requested financial-impact batch.',
       );
     }
 
-    const enriched = eligibleOrders.map((order, index) => {
+    const riskPredictionByOrderId = new Map<string, MlClassificationPredictionResponse>();
+    lateDeliveryEligible.forEach((item, index) => {
+      riskPredictionByOrderId.set(
+        item.order.orderId,
+        this.asClassificationResponse(riskPredictions[index]),
+      );
+    });
+
+    const enriched = benefitImpactEligible.map((item, index) => {
       const impactPrediction = this.asRegressionResponse(impactPredictions[index]);
-      const riskPrediction = this.asClassificationResponse(riskPredictions[index]);
+      const riskPrediction = riskPredictionByOrderId.get(item.order.orderId);
       const profitabilityRatio =
-        order.sales && order.sales > 0 && order.benefitPerOrder !== null
-          ? order.benefitPerOrder / order.sales
+        item.order.sales && item.order.sales > 0 && item.order.benefitPerOrder !== null
+          ? item.order.benefitPerOrder / item.order.sales
           : 0;
       const potentialLoss = Math.abs(impactPrediction.predictedValue);
 
       return {
-        orderId: order.orderId,
-        sales: order.sales,
-        benefit: order.benefitPerOrder,
-        profit: order.orderProfitPerOrder,
+        orderId: item.order.orderId,
+        sales: item.order.sales,
+        benefit: item.order.benefitPerOrder,
+        profit: item.order.orderProfitPerOrder,
         profitabilityRatio,
         predictedValue: impactPrediction.predictedValue,
         potentialLoss,
-        riskLevel: this.toAnalyticsRiskLevel(riskPrediction.riskLevel),
-        shippingMode: order.shippingMode,
-        completeness: getOrderCompleteness(order),
-        availability: getOrderAvailability(order),
+        riskLevel: riskPrediction ? this.toAnalyticsRiskLevel(riskPrediction.riskLevel) : 'LOW',
+        shippingMode: item.order.shippingMode,
+        critical: false,
+        completeness: getOrderCompleteness(item.order),
+        availability: getOrderAvailability(item.order),
       };
     });
 
@@ -243,29 +251,29 @@ export class AnalyticsService {
     const sortBy = query.sortBy ?? 'retrasos';
 
     const orders = await this.ordersRepository.findAll();
-    const customerProfiles = this.buildCustomerProfiles(orders);
-    if (customerProfiles.length === 0) {
+    const customerVectors = this.featureEngineeringService.buildCustomerDeteriorationVectors(orders);
+    if (customerVectors.length === 0) {
       return this.emptyCustomerDeterioration(page, pageSize);
     }
 
     const predictions = await this.mlService.predictBatch(
-      customerProfiles.map((profile) => this.toCustomerDeteriorationVector(profile)),
-      CUSTOMER_DETERIORATION_MODEL_NAME,
+      customerVectors.map((item) => item.vector),
+      ML_MODEL_NAMES.customerDeterioration,
     );
-    if (predictions.length !== customerProfiles.length) {
+    if (predictions.length !== customerVectors.length) {
       throw new InternalServerErrorException(
         'FastAPI ML response size does not match the requested customer-deterioration batch.',
       );
     }
 
-    const customers = customerProfiles.map((profile, index) => {
+    const customers = customerVectors.map((item, index) => {
       const prediction = this.asClassificationResponse(predictions[index]);
       return {
-        customerId: profile.customerId,
-        segment: profile.segment,
-        totalOrders: profile.totalOrders,
-        accumulatedDelays: profile.accumulatedDelays,
-        purchaseFrequency: profile.purchaseFrequency,
+        customerId: item.profile.customerId,
+        segment: item.profile.segment,
+        totalOrders: item.profile.totalOrders,
+        accumulatedDelays: item.profile.accumulatedDelays,
+        purchaseFrequency: item.profile.purchaseFrequency,
         status: this.toCustomerStatus(prediction.riskLevel),
       };
     });
@@ -353,44 +361,6 @@ export class AnalyticsService {
     return rows.slice(start, start + pageSize);
   }
 
-  private toFinancialImpactVector(order: CanonicalOrderRecord): FeatureVectorPayload {
-    return {
-      entityType: 'order',
-      entityId: order.orderId,
-      features: {
-        Sales: order.sales!,
-        'Product Price': order.productPrice!,
-        'Order Item Discount': order.orderItemDiscount!,
-      },
-    };
-  }
-
-  private toLateDeliveryVector(order: CanonicalOrderRecord): FeatureVectorPayload {
-    return {
-      entityType: 'order',
-      entityId: order.orderId,
-      features: {
-        'Days for shipment (scheduled)': order.daysShipmentScheduled!,
-        'Order Region': order.orderRegion!,
-        Market: order.market!,
-        'Shipping Mode': order.shippingMode!,
-      },
-    };
-  }
-
-  private toCustomerDeteriorationVector(profile: CustomerProfile): FeatureVectorPayload {
-    return {
-      entityType: 'client',
-      entityId: profile.customerId,
-      features: {
-        retrasos_acumulados_cliente: profile.accumulatedDelays,
-        dias_entre_compras: profile.daysBetweenOrders,
-        frecuencia_compra: profile.purchaseFrequency,
-        'Customer Segment': profile.segment,
-      },
-    };
-  }
-
   private asRegressionResponse(
     response: MlPredictionResponse,
   ): MlRegressionPredictionResponse {
@@ -406,7 +376,7 @@ export class AnalyticsService {
     if ('probability' in response) {
       return response;
     }
-    throw new InternalServerErrorException('Expected classification response from late-delivery model.');
+    throw new InternalServerErrorException('Expected classification response from ML model.');
   }
 
   private toAnalyticsRiskLevel(riskLevel: MlClassificationPredictionResponse['riskLevel']): RiskLevel {
@@ -513,85 +483,4 @@ export class AnalyticsService {
       },
     };
   }
-
-  private buildCustomerProfiles(orders: CanonicalOrderRecord[]): CustomerProfile[] {
-    const grouped = new Map<string, CanonicalOrderRecord[]>();
-
-    for (const order of orders) {
-      if (
-        !order.customerId ||
-        !order.customerSegment ||
-        !order.orderDate ||
-        order.lateDeliveryRisk === null
-      ) {
-        continue;
-      }
-
-      const current = grouped.get(order.customerId);
-      if (current) {
-        current.push(order);
-      } else {
-        grouped.set(order.customerId, [order]);
-      }
-    }
-
-    return [...grouped.entries()].map(([customerId, customerOrders]) => {
-      const sortedOrders = [...customerOrders].sort((a, b) =>
-        (a.orderDate ?? '').localeCompare(b.orderDate ?? ''),
-      );
-      const accumulatedDelays = sortedOrders.reduce(
-        (sum, order) => sum + (order.lateDeliveryRisk ?? 0),
-        0,
-      );
-      const daysBetweenOrders = this.calculateAverageDaysBetweenOrders(sortedOrders);
-
-      return {
-        customerId,
-        segment: sortedOrders[sortedOrders.length - 1]?.customerSegment ?? null,
-        totalOrders: sortedOrders.length,
-        accumulatedDelays,
-        daysBetweenOrders,
-        purchaseFrequency: sortedOrders.length,
-      };
-    }).filter((profile): profile is CustomerProfile => profile.segment !== null);
-  }
-
-  private calculateAverageDaysBetweenOrders(orders: CanonicalOrderRecord[]): number {
-    if (orders.length < 2) {
-      return 0;
-    }
-
-    const gaps: number[] = [];
-    for (let index = 1; index < orders.length; index += 1) {
-      const previousDate = orders[index - 1].orderDate;
-      const currentDate = orders[index].orderDate;
-      if (!previousDate || !currentDate) {
-        continue;
-      }
-
-      const previous = Date.parse(previousDate);
-      const current = Date.parse(currentDate);
-      if (Number.isNaN(previous) || Number.isNaN(current)) {
-        continue;
-      }
-
-      gaps.push(Math.max((current - previous) / 86400000, 0));
-    }
-
-    if (gaps.length === 0) {
-      return 0;
-    }
-
-    const average = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length;
-    return Number(average.toFixed(2));
-  }
-}
-
-interface CustomerProfile {
-  customerId: string;
-  segment: string;
-  totalOrders: number;
-  accumulatedDelays: number;
-  daysBetweenOrders: number;
-  purchaseFrequency: number;
 }

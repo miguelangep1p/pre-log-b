@@ -36,7 +36,9 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql://siloc:siloc@postgres:5432/siloc
-      MODEL_PATH: /app/models
+      SILOC_ML_MODEL_PATH: /app/models
+    volumes:
+      - ../pre-log-ml/models:/app/models:ro
     depends_on:
       postgres:
         condition: service_healthy
