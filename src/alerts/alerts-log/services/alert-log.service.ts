@@ -1,16 +1,23 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
 import {
+  AlertChannel,
   AlertConfig,
   AlertDetail,
+  AlertDispatchChannelResults,
+  AlertDispatchResponse,
+  AlertEventTimeline,
   AlertLog,
   AlertLogFilters,
   PredictionResult,
   RiskLevel,
 } from '../../../common/types/contracts';
 import { OrdersRepository } from '../../../database/repositories/orders.repository';
+import { AlertDispatchService } from '../../../notifications/services/alert-dispatch.service';
+import { TemplateRendererService } from '../../../notifications/services/template-renderer.service';
 import { PredictionService } from '../../../prediction/services/prediction.service';
 import { AlertsService } from '../../services/alerts.service';
+import { AlertDispatchStoreService } from './alert-dispatch-store.service';
 
 const RISK_WEIGHT: Record<RiskLevel, number> = {
   low: 1,
@@ -25,12 +32,29 @@ export class AlertLogService {
     private readonly alertsService: AlertsService,
     private readonly predictionService: PredictionService,
     private readonly ordersRepository: OrdersRepository,
+    private readonly templateRenderer: TemplateRendererService,
+    private readonly alertDispatchService: AlertDispatchService,
+    private readonly dispatchStore: AlertDispatchStoreService,
   ) {}
 
   async getLogs(filters: AlertLogFilters = {}): Promise<AlertLog[]> {
     return (await this.buildDetails())
       .filter((log) => this.matchesFilters(log, filters))
-      .map(({ modelName, mainFactor, recommendation, timeline, ...log }) => log)
+      .map(
+        ({
+          modelName,
+          mainFactor,
+          recommendation,
+          timeline,
+          configId,
+          dispatchResults,
+          testDestinationEmail,
+          testDestinationPhone,
+          whatsappTemplateName,
+          whatsappTemplatePreview,
+          ...log
+        }) => log,
+      )
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   }
 
@@ -40,6 +64,72 @@ export class AlertLogService {
       throw new NotFoundException(`Alert log ${id} not found`);
     }
     return detail;
+  }
+
+  async dispatch(id: string, channel: 'email' | 'whatsapp', phone?: string): Promise<AlertDispatchResponse> {
+    const detail = await this.getDetail(id);
+    const config = this.alertsService.getById(detail.configId);
+    const emailSettings = this.alertsService.getEmailSettings();
+    const emailContent = this.templateRenderer.renderEmail(emailSettings.subject, emailSettings.body, {
+      clientName: detail.clientName,
+      orderId: detail.orderId,
+      alertType: detail.alertType,
+      riskLevel: detail.riskLevel,
+      probability: detail.probability,
+      mainFactor: detail.mainFactor,
+      recommendation: detail.recommendation,
+    });
+    const outcome = await this.alertDispatchService.dispatchChannel(
+      {
+        alertType: detail.alertType,
+        clientName: detail.clientName,
+        emailSubject: emailContent.subject,
+        emailBody: emailContent.body,
+      },
+      channel,
+      phone,
+    );
+    const stored = this.dispatchStore.get(id);
+    const mergedResults: AlertDispatchChannelResults = {
+      ...stored?.dispatchResults,
+      ...outcome.results,
+    };
+    const destinations = this.alertDispatchService.getTestDestinations();
+    const timeline = this.appendChannelTimeline(
+      stored?.timeline ?? this.buildDefaultTimeline(detail.createdAt),
+      channel,
+      outcome.results,
+    );
+    const status = this.resolveDispatchStatus(config.channel, mergedResults);
+    const whatsappTemplateName = outcome.whatsappTemplateName ?? stored?.whatsappTemplateName;
+    const whatsappTemplatePreview = outcome.whatsappTemplatePreview ?? stored?.whatsappTemplatePreview;
+
+    this.dispatchStore.set(id, {
+      status,
+      timeline,
+      dispatchedAt: new Date().toISOString(),
+      dispatchResults: mergedResults,
+      testDestinationEmail: destinations.testDestinationEmail,
+      testDestinationPhone: phone ?? destinations.testDestinationPhone,
+      whatsappTemplateName,
+      whatsappTemplatePreview,
+    });
+
+    const channelResult = channel === 'email' ? mergedResults.email : mergedResults.whatsapp;
+    if (!channelResult?.ok) {
+      throw new BadRequestException(channelResult?.error ?? 'No se pudo enviar la alerta');
+    }
+
+    return {
+      alertId: id,
+      message: detail.message,
+      status,
+      results: mergedResults,
+      testDestinationEmail: destinations.testDestinationEmail,
+      testDestinationPhone: phone ?? destinations.testDestinationPhone,
+      whatsappTemplateName,
+      whatsappTemplatePreview,
+    };
   }
 
   async getAllDetails(): Promise<AlertDetail[]> {
@@ -59,12 +149,12 @@ export class AlertLogService {
       }
 
       const createdAt = new Date(Date.now() - index * 3600000).toISOString();
-      const status = this.toStatus(index, prediction.riskLevel);
       const order = prediction.orderId ? orderById.get(prediction.orderId) : undefined;
 
       return [
-        {
+        this.applyDispatchOverlay({
           id: `alert-${prediction.id}`,
+          configId: config.id,
           clientName: order?.customerName ?? prediction.clientName,
           clientPhone: order?.customerPhone ?? null,
           orderId: prediction.orderId,
@@ -72,16 +162,40 @@ export class AlertLogService {
           riskLevel: prediction.riskLevel,
           probability: prediction.probability,
           channel: config.channel,
-          message: this.renderMessage(config, prediction),
-          status,
+          message: this.templateRenderer.render(config, prediction),
+          status: 'pendiente',
           createdAt,
           modelName: prediction.modelName,
           mainFactor: prediction.mainFactor,
           recommendation: prediction.recommendation,
-          timeline: this.buildTimeline(createdAt, status),
-        },
+          timeline: this.buildDefaultTimeline(createdAt),
+        }),
       ];
     });
+  }
+
+  private applyDispatchOverlay(detail: AlertDetail): AlertDetail {
+    const destinations = this.alertDispatchService.getTestDestinations();
+    const withDestinations: AlertDetail = {
+      ...detail,
+      testDestinationEmail: destinations.testDestinationEmail,
+      testDestinationPhone: destinations.testDestinationPhone,
+    };
+    const stored = this.dispatchStore.get(detail.id);
+    if (!stored) {
+      return withDestinations;
+    }
+
+    return {
+      ...withDestinations,
+      status: stored.status,
+      timeline: stored.timeline,
+      dispatchResults: stored.dispatchResults,
+      testDestinationEmail: stored.testDestinationEmail ?? withDestinations.testDestinationEmail,
+      testDestinationPhone: stored.testDestinationPhone ?? withDestinations.testDestinationPhone,
+      whatsappTemplateName: stored.whatsappTemplateName,
+      whatsappTemplatePreview: stored.whatsappTemplatePreview,
+    };
   }
 
   private pickConfig(prediction: PredictionResult, configs: AlertConfig[]) {
@@ -101,43 +215,49 @@ export class AlertLogService {
     return RISK_WEIGHT[riskLevel] >= RISK_WEIGHT[threshold];
   }
 
-  private renderMessage(config: AlertConfig, prediction: PredictionResult) {
-    return config.template.body
-      .replaceAll('{{cliente}}', prediction.clientName)
-      .replaceAll('{{pedido}}', prediction.orderId ?? prediction.targetId)
-      .replaceAll('{{nivel_riesgo}}', prediction.riskLevel)
-      .replaceAll('{{probabilidad}}', String(Math.round(prediction.probability * 100)))
-      .replaceAll('{{fecha_estimada}}', new Date().toISOString().slice(0, 10))
-      .replaceAll('{{dias_retraso}}', prediction.riskLevel === 'critical' ? '5' : '2')
-      .replaceAll('{{factor_principal}}', prediction.mainFactor)
-      .replaceAll('{{recomendacion}}', prediction.recommendation);
-  }
-
-  private toStatus(index: number, riskLevel: RiskLevel): AlertLog['status'] {
-    if (riskLevel === 'critical' && index % 4 === 0) return 'fallido';
-    if (index % 5 === 0) return 'leido';
-    if (index % 3 === 0) return 'enviado';
-    return 'pendiente';
-  }
-
-  private buildTimeline(createdAt: string, status: AlertLog['status']) {
+  private buildDefaultTimeline(createdAt: string) {
     const base = Date.parse(createdAt);
-    const timeline = [
+    return [
       { event: 'Alerta generada', timestamp: new Date(base).toISOString() },
       { event: 'Mensaje preparado', timestamp: new Date(base + 60000).toISOString() },
     ];
+  }
 
-    if (status === 'enviado' || status === 'leido') {
-      timeline.push({ event: 'Mensaje enviado', timestamp: new Date(base + 120000).toISOString() });
-    }
-    if (status === 'leido') {
-      timeline.push({ event: 'Mensaje leido', timestamp: new Date(base + 420000).toISOString() });
-    }
-    if (status === 'fallido') {
-      timeline.push({ event: 'Envio fallido', timestamp: new Date(base + 120000).toISOString() });
+  private appendChannelTimeline(
+    timeline: AlertEventTimeline[],
+    channel: 'email' | 'whatsapp',
+    results: AlertDispatchChannelResults,
+  ) {
+    const stamp = () => new Date().toISOString();
+    const next = [...timeline];
+
+    if (channel === 'email') {
+      next.push({ event: 'Intento envío correo', timestamp: stamp() });
+      next.push({
+        event: results.email?.ok ? 'Correo enviado' : 'Error correo',
+        timestamp: stamp(),
+      });
+      return next;
     }
 
-    return timeline;
+    next.push({ event: 'Intento envío plantilla WhatsApp', timestamp: stamp() });
+    next.push({
+      event: results.whatsapp?.ok ? 'Plantilla WhatsApp enviada' : 'Error plantilla WhatsApp',
+      timestamp: stamp(),
+    });
+    return next;
+  }
+
+  private resolveDispatchStatus(configChannel: AlertChannel, results: AlertDispatchChannelResults): AlertLog['status'] {
+    const required: Array<'email' | 'whatsapp'> = [];
+    if (configChannel === 'email' || configChannel === 'both') required.push('email');
+    if (configChannel === 'whatsapp' || configChannel === 'both') required.push('whatsapp');
+
+    const attempted = required.filter((item) => results[item] !== undefined);
+    if (attempted.length === 0) return 'pendiente';
+    if (attempted.some((item) => results[item]?.ok === false)) return 'fallido';
+    if (attempted.length < required.length) return 'pendiente';
+    return 'enviado';
   }
 
   private matchesFilters(log: AlertDetail, filters: AlertLogFilters) {

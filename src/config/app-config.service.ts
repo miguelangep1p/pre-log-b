@@ -45,6 +45,68 @@ export class AppConfigService {
     return this.readBoolean('AUTH_TEST_MODE');
   }
 
+  get alertTestEmail(): string | null {
+    return this.readOptionalEnv('ALERT_TEST_EMAIL');
+  }
+
+  get alertTestPhone(): string | null {
+    return this.readOptionalEnv('ALERT_TEST_PHONE');
+  }
+
+  get mailHost(): string {
+    return process.env.MAIL_HOST?.trim() || 'smtp.resend.com';
+  }
+
+  get mailPort(): number {
+    const port = Number(process.env.MAIL_PORT ?? 587);
+    return Number.isFinite(port) ? port : 587;
+  }
+
+  get mailUser(): string {
+    return process.env.MAIL_USER?.trim() || 'resend';
+  }
+
+  get mailPass(): string | null {
+    return this.readOptionalEnv('MAIL_PASS');
+  }
+
+  get mailFrom(): string | null {
+    return this.readOptionalEnv('MAIL_FROM');
+  }
+
+  get whatsappAccessToken(): string | null {
+    return this.readOptionalEnv('WHATSAPP_ACCESS_TOKEN');
+  }
+
+  get whatsappPhoneNumberId(): string | null {
+    return this.readOptionalEnv('WHATSAPP_PHONE_NUMBER_ID');
+  }
+
+  get whatsappTemplateName(): string {
+    return process.env.WHATSAPP_TEMPLATE_NAME?.trim() || 'recordatorio';
+  }
+
+  get whatsappTemplateLanguage(): string {
+    return process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || 'es_PE';
+  }
+
+  isEmailDispatchConfigured(): boolean {
+    return Boolean(this.mailPass && this.mailFrom && this.alertTestEmail);
+  }
+
+  isWhatsAppDispatchConfigured(): boolean {
+    return Boolean(
+      this.whatsappAccessToken &&
+        this.whatsappPhoneNumberId &&
+        this.alertTestPhone &&
+        this.whatsappTemplateName,
+    );
+  }
+
+  isAlertDispatchConfigured(): boolean {
+    return this.isEmailDispatchConfigured() || this.isWhatsAppDispatchConfigured();
+  }
+
   get r2AccountId(): string {
     return this.requireEnv('R2_ACCOUNT_ID');
   }
@@ -87,5 +149,10 @@ export class AppConfigService {
 
   private readBoolean(key: string): boolean {
     return (process.env[key] ?? '').toLowerCase() === 'true';
+  }
+
+  private readOptionalEnv(key: string): string | null {
+    const value = process.env[key]?.trim();
+    return value ? value : null;
   }
 }

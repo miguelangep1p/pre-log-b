@@ -188,9 +188,48 @@ export interface AlertConfig {
   updatedAt: string;
 }
 
+export interface AlertEmailSettings {
+  subject: string;
+  body: string;
+  variables: string[];
+  updatedAt: string;
+}
+
+export interface AlertEmailRenderContext {
+  clientName: string;
+  orderId?: string;
+  alertType: string;
+  riskLevel: RiskLevel;
+  probability: number;
+  mainFactor: string;
+  recommendation: string;
+}
+
 export interface AlertEventTimeline {
   event: string;
   timestamp: string;
+}
+
+export interface ChannelDispatchResult {
+  ok: boolean;
+  error?: string;
+  messageId?: string;
+}
+
+export interface AlertDispatchChannelResults {
+  email?: ChannelDispatchResult;
+  whatsapp?: ChannelDispatchResult;
+}
+
+export interface AlertDispatchResponse {
+  alertId: string;
+  message: string;
+  status: AlertStatus;
+  results: AlertDispatchChannelResults;
+  testDestinationEmail?: string | null;
+  testDestinationPhone?: string | null;
+  whatsappTemplateName?: string;
+  whatsappTemplatePreview?: string;
 }
 
 export interface AlertLog {
@@ -208,10 +247,16 @@ export interface AlertLog {
 }
 
 export interface AlertDetail extends AlertLog {
+  configId: string;
   modelName: string;
   mainFactor: string;
   recommendation: string;
   timeline: AlertEventTimeline[];
+  dispatchResults?: AlertDispatchChannelResults;
+  testDestinationEmail?: string | null;
+  testDestinationPhone?: string | null;
+  whatsappTemplateName?: string;
+  whatsappTemplatePreview?: string;
 }
 
 export interface AlertLogFilters {

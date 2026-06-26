@@ -1,7 +1,10 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 
 import { Roles } from '../../../auth/decorators/roles.decorator';
+import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import type { AlertLogFilters } from '../../../common/types/contracts';
+import { alertDispatchSchema } from '../dto/alert-dispatch.dto';
+import type { AlertDispatchDto } from '../dto/alert-dispatch.dto';
 import { AlertLogService } from '../services/alert-log.service';
 
 @Controller('alert-log')
@@ -17,5 +20,14 @@ export class AlertLogController {
   @Get(':id')
   getDetail(@Param('id') id: string) {
     return this.alertLogService.getDetail(id);
+  }
+
+  @Post(':id/dispatch')
+  @Roles('admin', 'analyst')
+  dispatch(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(alertDispatchSchema)) body: AlertDispatchDto,
+  ) {
+    return this.alertLogService.dispatch(id, body.channel, body.phone);
   }
 }
