@@ -9,6 +9,12 @@ export class OrderEntity {
   @Column({ name: 'customer_id', type: 'text', nullable: true })
   customerId!: string | null;
 
+  @Column({ name: 'customer_name', type: 'text', nullable: true })
+  customerName!: string | null;
+
+  @Column({ name: 'customer_phone', type: 'text', nullable: true })
+  customerPhone!: string | null;
+
   @Column({ name: 'order_date', type: 'text', nullable: true })
   orderDate!: string | null;
 
@@ -56,6 +62,15 @@ export class OrderEntity {
 
   @Column({ name: 'customer_segment', type: 'text', nullable: true })
   customerSegment!: string | null;
+
+  @Column({ name: 'ship_name', type: 'text', nullable: true })
+  shipName!: string | null;
+
+  @Column({ name: 'ship_latitude', type: 'double precision', nullable: true })
+  shipLatitude!: number | null;
+
+  @Column({ name: 'ship_longitude', type: 'double precision', nullable: true })
+  shipLongitude!: number | null;
 
   @Column({ name: 'created_at', type: 'text' })
   createdAt!: string;

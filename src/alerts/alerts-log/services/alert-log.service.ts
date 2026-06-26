@@ -8,6 +8,7 @@ import {
   PredictionResult,
   RiskLevel,
 } from '../../../common/types/contracts';
+import { OrdersRepository } from '../../../database/repositories/orders.repository';
 import { PredictionService } from '../../../prediction/services/prediction.service';
 import { AlertsService } from '../../services/alerts.service';
 
@@ -23,6 +24,7 @@ export class AlertLogService {
   constructor(
     private readonly alertsService: AlertsService,
     private readonly predictionService: PredictionService,
+    private readonly ordersRepository: OrdersRepository,
   ) {}
 
   async getLogs(filters: AlertLogFilters = {}): Promise<AlertLog[]> {
@@ -47,6 +49,8 @@ export class AlertLogService {
   private async buildDetails(): Promise<AlertDetail[]> {
     const configs = this.alertsService.getConfigs().filter((config) => config.active);
     const predictions = await this.predictionService.getPredictivePrioritization();
+    const orders = await this.ordersRepository.findAll();
+    const orderById = new Map(orders.map((order) => [order.orderId, order]));
 
     return predictions.flatMap((prediction, index) => {
       const config = this.pickConfig(prediction, configs);
@@ -56,11 +60,13 @@ export class AlertLogService {
 
       const createdAt = new Date(Date.now() - index * 3600000).toISOString();
       const status = this.toStatus(index, prediction.riskLevel);
+      const order = prediction.orderId ? orderById.get(prediction.orderId) : undefined;
 
       return [
         {
           id: `alert-${prediction.id}`,
-          clientName: prediction.clientName,
+          clientName: order?.customerName ?? prediction.clientName,
+          clientPhone: order?.customerPhone ?? null,
           orderId: prediction.orderId,
           alertType: config.alertType,
           riskLevel: prediction.riskLevel,

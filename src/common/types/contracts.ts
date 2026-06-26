@@ -11,6 +11,8 @@ export interface AuthenticatedUser {
 export interface CanonicalOrderRecord {
   orderId: string;
   customerId: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
   orderDate: string | null;
   shippingDate: string | null;
   daysShippingReal: number | null;
@@ -26,6 +28,9 @@ export interface CanonicalOrderRecord {
   orderProfitPerOrder: number | null;
   lateDeliveryRisk: number | null;
   customerSegment: string | null;
+  shipName?: string | null;
+  shipLatitude?: number | null;
+  shipLongitude?: number | null;
   createdAt?: string;
   updatedAt?: string;
   lastUploadId?: string;
@@ -111,6 +116,18 @@ export interface DatasetMetadata {
   coverage: DatasetCoverage;
 }
 
+export interface DashboardGlobePoint {
+  id: string;
+  orderId: string;
+  label: string;
+  region: string | null;
+  latitude: number;
+  longitude: number;
+  source: 'ship' | 'region';
+  weight: number;
+  lateDeliveryRisk: number | null;
+}
+
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 export type AlertChannel = 'whatsapp' | 'email' | 'both';
 export type AlertStatus = 'generado' | 'pendiente' | 'enviado' | 'fallido' | 'leido';
@@ -179,6 +196,7 @@ export interface AlertEventTimeline {
 export interface AlertLog {
   id: string;
   clientName: string;
+  clientPhone?: string | null;
   orderId?: string;
   alertType: string;
   riskLevel: RiskLevel;

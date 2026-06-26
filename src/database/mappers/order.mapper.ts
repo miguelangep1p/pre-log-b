@@ -5,6 +5,8 @@ export function mapOrderEntityToRecord(entity: OrderEntity): CanonicalOrderRecor
   return {
     orderId: entity.orderId,
     customerId: entity.customerId,
+    customerName: entity.customerName,
+    customerPhone: entity.customerPhone,
     orderDate: entity.orderDate,
     shippingDate: entity.shippingDate,
     daysShippingReal: entity.daysShippingReal,
@@ -20,6 +22,9 @@ export function mapOrderEntityToRecord(entity: OrderEntity): CanonicalOrderRecor
     orderProfitPerOrder: entity.orderProfitPerOrder,
     lateDeliveryRisk: entity.lateDeliveryRisk,
     customerSegment: entity.customerSegment,
+    shipName: entity.shipName,
+    shipLatitude: entity.shipLatitude,
+    shipLongitude: entity.shipLongitude,
     createdAt: entity.createdAt,
     updatedAt: entity.updatedAt,
     lastUploadId: entity.lastUploadId,
@@ -35,6 +40,8 @@ export function mapRecordToOrderEntity(
   const entity = new OrderEntity();
   entity.orderId = record.orderId;
   entity.customerId = record.customerId ?? existing?.customerId ?? null;
+  entity.customerName = record.customerName ?? existing?.customerName ?? null;
+  entity.customerPhone = record.customerPhone ?? existing?.customerPhone ?? null;
   entity.orderDate = record.orderDate ?? existing?.orderDate ?? null;
   entity.shippingDate = record.shippingDate ?? existing?.shippingDate ?? null;
   entity.daysShippingReal = record.daysShippingReal ?? existing?.daysShippingReal ?? null;
@@ -50,6 +57,9 @@ export function mapRecordToOrderEntity(
   entity.orderProfitPerOrder = record.orderProfitPerOrder ?? existing?.orderProfitPerOrder ?? null;
   entity.lateDeliveryRisk = record.lateDeliveryRisk ?? existing?.lateDeliveryRisk ?? null;
   entity.customerSegment = record.customerSegment ?? existing?.customerSegment ?? null;
+  entity.shipName = record.shipName ?? existing?.shipName ?? null;
+  entity.shipLatitude = record.shipLatitude ?? existing?.shipLatitude ?? null;
+  entity.shipLongitude = record.shipLongitude ?? existing?.shipLongitude ?? null;
   entity.createdAt = existing?.createdAt ?? now;
   entity.updatedAt = now;
   entity.lastUploadId = uploadId;

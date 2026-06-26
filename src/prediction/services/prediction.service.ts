@@ -53,7 +53,7 @@ export class PredictionService {
       modelName: ML_MODEL_NAMES.lateDelivery,
       targetType: 'order',
       targetId: order.orderId,
-      clientName: order.customerId ?? 'Cliente sin identificar',
+      clientName: order.customerName ?? order.customerId ?? 'Cliente sin identificar',
       orderId: order.orderId,
       probability: mlPrediction.probability,
       riskLevel: mlPrediction.riskLevel,

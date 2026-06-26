@@ -20,6 +20,14 @@ import { buildUploadStorageKey } from '../../storage/utils/storage-key';
 
 type RawRow = Record<string, unknown>;
 
+const OPTIONAL_COLUMN_ALIASES = {
+  customerName: ['Customer Name', 'Client Name', 'Cliente', 'Customer'],
+  customerPhone: ['Customer Phone', 'Customer WhatsApp', 'Client Phone', 'Phone', 'WhatsApp', 'Whatsapp', 'Telefono', 'Teléfono', 'Celular'],
+  shipName: ['Ship Name', 'Ship', 'Vessel', 'Vessel Name', 'Shipment Name'],
+  shipLatitude: ['Ship Latitude', 'Ship Lat', 'Vessel Latitude', 'Latitude', 'Lat', 'Order Latitude'],
+  shipLongitude: ['Ship Longitude', 'Ship Long', 'Vessel Longitude', 'Longitude', 'Lon', 'Lng', 'Order Longitude'],
+} as const;
+
 @Injectable()
 export class IngestionService {
   constructor(
@@ -194,6 +202,8 @@ export class IngestionService {
     return {
       orderId: this.toStringValue(row['Order Id']) ?? '',
       customerId: this.toStringValue(row['Customer Id']),
+      customerName: this.toStringValue(this.getOptionalField(row, OPTIONAL_COLUMN_ALIASES.customerName)),
+      customerPhone: this.toPhoneValue(this.getOptionalField(row, OPTIONAL_COLUMN_ALIASES.customerPhone)),
       orderDate: this.toDateValue(row['Order Date']),
       shippingDate: this.toDateValue(row['Shipping Date']),
       daysShippingReal: this.toNumberValue(row['Days for shipping (real)']),
@@ -209,6 +219,9 @@ export class IngestionService {
       orderProfitPerOrder: this.toNumberValue(row['Order Profit Per Order']),
       lateDeliveryRisk: this.toNumberValue(row['Late_delivery_risk']),
       customerSegment: this.toStringValue(row['Customer Segment']),
+      shipName: this.toStringValue(this.getOptionalField(row, OPTIONAL_COLUMN_ALIASES.shipName)),
+      shipLatitude: this.toNumberValue(this.getOptionalField(row, OPTIONAL_COLUMN_ALIASES.shipLatitude)),
+      shipLongitude: this.toNumberValue(this.getOptionalField(row, OPTIONAL_COLUMN_ALIASES.shipLongitude)),
     };
   }
 
@@ -246,5 +259,36 @@ export class IngestionService {
 
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  private toPhoneValue(value: unknown): string | null {
+    const text = this.toStringValue(value);
+    if (!text) {
+      return null;
+    }
+
+    const normalized = text.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+    return normalized || null;
+  }
+
+  private getOptionalField(row: RawRow, aliases: readonly string[]): unknown {
+    const entries = Object.entries(row);
+    const normalizedAliases = new Set(aliases.map((alias) => this.normalizeColumnName(alias)));
+
+    for (const [key, value] of entries) {
+      if (normalizedAliases.has(this.normalizeColumnName(key))) {
+        return value;
+      }
+    }
+
+    return null;
+  }
+
+  private normalizeColumnName(value: string) {
+    return value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toLowerCase();
   }
 }

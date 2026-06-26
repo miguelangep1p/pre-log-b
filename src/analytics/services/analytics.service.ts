@@ -1,6 +1,6 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 
-import { CanonicalOrderRecord } from '../../common/types/contracts';
+import { CanonicalOrderRecord, DashboardGlobePoint } from '../../common/types/contracts';
 import { getOrderAvailability, getOrderCompleteness } from '../../common/utils/coverage';
 import { ML_MODEL_NAMES } from '../../ml/constants/ml-features';
 import { FeatureEngineeringService } from '../../ml/services/feature-engineering.service';
@@ -15,6 +15,12 @@ import {
 type RiskLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 type ImpactLevel = 'Alto' | 'Medio' | 'Bajo';
 type CustomerStatus = 'En Deterioro' | 'En Riesgo' | 'Estable';
+
+type RegionSeed = {
+  latitude: number;
+  longitude: number;
+  aliases: string[];
+};
 
 type LateDeliveryEnrichedRow = {
   orderId: string;
@@ -52,6 +58,26 @@ type CustomerDeteriorationEnrichedRow = {
   purchaseFrequency: number;
   status: CustomerStatus;
 };
+
+const REGION_SEEDS: RegionSeed[] = [
+  { latitude: 37.1, longitude: -95.7, aliases: ['north america', 'usa', 'canada'] },
+  { latitude: 15.8, longitude: -90.2, aliases: ['central america'] },
+  { latitude: -15.6, longitude: -58.2, aliases: ['south america', 'latin america', 'latam'] },
+  { latitude: 48.7, longitude: 9.4, aliases: ['western europe'] },
+  { latitude: 54.5, longitude: 15.2, aliases: ['northern europe'] },
+  { latitude: 43.0, longitude: 25.0, aliases: ['eastern europe'] },
+  { latitude: 41.7, longitude: 14.4, aliases: ['southern europe'] },
+  { latitude: 34.0, longitude: 100.6, aliases: ['eastern asia', 'east asia'] },
+  { latitude: 12.6, longitude: 104.9, aliases: ['southeastern asia', 'southeast asia'] },
+  { latitude: 31.0, longitude: 44.0, aliases: ['western asia', 'middle east'] },
+  { latitude: 9.1, longitude: 8.7, aliases: ['western africa', 'west africa'] },
+  { latitude: 1.5, longitude: 37.9, aliases: ['eastern africa', 'east africa'] },
+  { latitude: 28.0, longitude: 17.0, aliases: ['northern africa', 'north africa'] },
+  { latitude: -22.0, longitude: 24.0, aliases: ['southern africa', 'africa'] },
+  { latitude: -25.2, longitude: 133.8, aliases: ['oceania', 'australia'] },
+  { latitude: 39.0, longitude: -98.0, aliases: ['usca'] },
+  { latitude: 19.4, longitude: -99.1, aliases: ['mexico'] },
+];
 
 @Injectable()
 export class AnalyticsService {
@@ -93,6 +119,7 @@ export class AnalyticsService {
       marketBreakdown,
       regionBreakdown,
       categoryBreakdown,
+      globePoints: this.buildGlobePoints(orders),
     };
   }
 
@@ -439,6 +466,64 @@ export class AnalyticsService {
       .map(([label, value]) => ({ label, value }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 8);
+  }
+
+  private buildGlobePoints(records: CanonicalOrderRecord[]): DashboardGlobePoint[] {
+    return [...records]
+      .sort((a, b) => (b.sales ?? 0) - (a.sales ?? 0))
+      .slice(0, 250)
+      .map((record) => {
+        const geo = this.resolveGeo(record);
+
+        return {
+          id: `ship-${record.orderId}`,
+          orderId: record.orderId,
+          label: record.shipName ?? record.customerName ?? record.customerId ?? record.orderId,
+          region: record.orderRegion,
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+          source: geo.source,
+          weight: Math.max(1, record.sales ?? 1),
+          lateDeliveryRisk: record.lateDeliveryRisk,
+        };
+      });
+  }
+
+  private resolveGeo(record: CanonicalOrderRecord): Pick<DashboardGlobePoint, 'latitude' | 'longitude' | 'source'> {
+    if (
+      typeof record.shipLatitude === 'number' &&
+      Number.isFinite(record.shipLatitude) &&
+      typeof record.shipLongitude === 'number' &&
+      Number.isFinite(record.shipLongitude)
+    ) {
+      return {
+        latitude: record.shipLatitude,
+        longitude: record.shipLongitude,
+        source: 'ship',
+      };
+    }
+
+    const region = this.normalizeGeoLabel(record.orderRegion ?? record.market ?? '');
+    const match = REGION_SEEDS.find((seed) => seed.aliases.some((alias) => region.includes(alias)));
+
+    if (match) {
+      return {
+        latitude: match.latitude,
+        longitude: match.longitude,
+        source: 'region',
+      };
+    }
+
+    const hash = Array.from(region || record.orderId).reduce((acc, char) => acc * 31 + char.charCodeAt(0), 7);
+    return {
+      latitude: ((hash % 120) - 60) * 0.9,
+      longitude: ((hash % 320) - 160) * 0.95,
+      source: 'region',
+    };
+  }
+
+  private normalizeGeoLabel(value: string) {
+    return value.trim().toLowerCase().replace(/\s+/g, ' ');
   }
 
   private getRiskLevel(order: CanonicalOrderRecord): RiskLevel {
