@@ -1,0 +1,247 @@
+{
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "ab0ccbc7-69ce-4e11-a4b4-eace9415b023",
+      "name": "Ejecutar Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -848,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:3000/internal/etl/automation-status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "e7dec9c9-bfa0-4e75-a1dd-064c372bf122",
+      "name": "1. Consultar Guardián",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -640,
+        96
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "aWNNNr76ZKgSRjfs",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.enabled }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "7202acfe-00dd-4efa-97a4-49da2d8b654d",
+      "name": "2. ¿Está encendido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -448,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM erp_sales_orders WHERE sync_status = 'PENDING' LIMIT 50;",
+        "options": {}
+      },
+      "id": "668af170-9f75-4a2d-a359-ac0ae325b7dc",
+      "name": "3. Extraer PENDIENTES",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [
+        -224,
+        -16
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "4Eqyl1B7yoCOSuqq",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  const row = item.json;\n  return {\n    json: {\n      \"Order Id\": row.id,\n      \"Customer Id\": row.customer_id,\n      \"Order Date\": row.order_date_dateorders,\n      \"Shipping Date\": row.shipping_date ?? row.shipping_date_dateorders ?? row.order_date_dateorders,\n      \"Days for shipping (real)\": row.days_for_shipping_real,\n      \"Days for shipment (scheduled)\": row.days_for_shipment_scheduled,\n      \"Shipping Mode\": row.shipping_mode,\n      \"Order Region\": row.order_region,\n      \"Market\": row.market,\n      \"Category Name\": row.category_name ?? \"General\",\n      \"Sales\": row.sales,\n      \"Product Price\": row.product_price,\n      \"Order Item Discount\": row.order_item_discount,\n      \"Benefit per order\": row.benefit_per_order ?? row.order_profit_per_order,\n      \"Order Profit Per Order\": row.order_profit_per_order,\n      \"Late_delivery_risk\": row.late_delivery_risk,\n      \"Customer Segment\": row.customer_segment ?? \"Consumer\"\n    }\n  };\n});"
+      },
+      "id": "2d08c2dc-6eee-473a-8e26-b160f1c0e870",
+      "name": "4. Transformar Headers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toFile",
+        "fileFormat": "csv",
+        "options": {
+          "fileName": "erp_sales_orders_{{ $now.format('yyyy-MM-dd_HHmm') }}.csv"
+        }
+      },
+      "id": "13cc0d90-f029-43de-8173-96178d9b9fa6",
+      "name": "5. Convertir a CSV",
+      "type": "n8n-nodes-base.spreadsheetFile",
+      "typeVersion": 2,
+      "position": [
+        224,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:3000/internal/etl/datasets/uploads",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8cb93ebd-2f82-466d-b626-946402af73ae",
+      "name": "6. Subir CSV (Multipart)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        448,
+        -16
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "aWNNNr76ZKgSRjfs",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE erp_sales_orders \nSET sync_status = 'SYNCED' \nWHERE id IN ({{ $('3. Extraer PENDIENTES').all().map(item => Number(item.json.id)).filter(Number.isFinite).join(',') }});",
+        "options": {}
+      },
+      "id": "0612c68e-3848-4d98-b9d2-61d329cc6b09",
+      "name": "7. Actualizar a SYNCED",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [
+        656,
+        -16
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "4Eqyl1B7yoCOSuqq",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Ejecutar Manual": {
+      "main": [
+        [
+          {
+            "node": "1. Consultar Guardián",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Consultar Guardián": {
+      "main": [
+        [
+          {
+            "node": "2. ¿Está encendido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. ¿Está encendido?": {
+      "main": [
+        [
+          {
+            "node": "3. Extraer PENDIENTES",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Extraer PENDIENTES": {
+      "main": [
+        [
+          {
+            "node": "4. Transformar Headers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Transformar Headers": {
+      "main": [
+        [
+          {
+            "node": "5. Convertir a CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. Convertir a CSV": {
+      "main": [
+        [
+          {
+            "node": "6. Subir CSV (Multipart)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6. Subir CSV (Multipart)": {
+      "main": [
+        [
+          {
+            "node": "7. Actualizar a SYNCED",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "1091fa83120805fe8d6388b2db12c78a169c302ace7d25eb2af0edf98f78bb74"
+  }
+}

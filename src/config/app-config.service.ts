@@ -22,7 +22,10 @@ export class AppConfigService {
   }
 
   get databaseUrl(): string {
-    return process.env.DATABASE_URL ?? 'postgresql://siloc:siloc@localhost:5432/siloc';
+    return (
+      process.env.DATABASE_URL ??
+      'postgresql://siloc:siloc@localhost:5432/siloc'
+    );
   }
 
   get fastApiMlUrl(): string {
@@ -90,6 +93,10 @@ export class AppConfigService {
     return process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || 'es_PE';
   }
 
+  get etlApiKey(): string {
+    return process.env.ETL_API_KEY?.trim() || 'siloc_n8n_secret_2026_xyz';
+  }
+
   isEmailDispatchConfigured(): boolean {
     return Boolean(this.mailPass && this.mailFrom && this.alertTestEmail);
   }
@@ -97,14 +104,16 @@ export class AppConfigService {
   isWhatsAppDispatchConfigured(): boolean {
     return Boolean(
       this.whatsappAccessToken &&
-        this.whatsappPhoneNumberId &&
-        this.alertTestPhone &&
-        this.whatsappTemplateName,
+      this.whatsappPhoneNumberId &&
+      this.alertTestPhone &&
+      this.whatsappTemplateName,
     );
   }
 
   isAlertDispatchConfigured(): boolean {
-    return this.isEmailDispatchConfigured() || this.isWhatsAppDispatchConfigured();
+    return (
+      this.isEmailDispatchConfigured() || this.isWhatsAppDispatchConfigured()
+    );
   }
 
   get r2AccountId(): string {
@@ -135,7 +144,9 @@ export class AppConfigService {
   assertR2Configured(): void {
     const missing = R2_ENV_KEYS.filter((key) => !process.env[key]?.trim());
     if (missing.length > 0) {
-      throw new Error(`Missing required R2 configuration: ${missing.join(', ')}`);
+      throw new Error(
+        `Missing required R2 configuration: ${missing.join(', ')}`,
+      );
     }
   }
 

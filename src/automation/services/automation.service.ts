@@ -1,23 +1,40 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
-import { AutomationConfig, AutomationExecution } from '../../common/types/contracts';
+import {
+  AutomationConfig,
+  AutomationExecution,
+} from '../../common/types/contracts';
 import { OrdersRepository } from '../../database/repositories/orders.repository';
 
+const DEFAULT_AUTOMATION_CONFIG: AutomationConfig = {
+  active: false,
+  frequency: 'diaria',
+  scheduledTime: '02:00',
+  keepManualUpload: true,
+  lastRunStatus: 'pendiente',
+  lastRunAt: null,
+  processedRecords: 0,
+};
+
 @Injectable()
-export class AutomationService {
-  private config: AutomationConfig = {
-    active: false,
-    frequency: 'diaria',
-    scheduledTime: '02:00',
-    keepManualUpload: true,
-    lastRunStatus: 'pendiente',
-    lastRunAt: null,
-    processedRecords: 0,
-  };
+export class AutomationService implements OnModuleInit {
+  private readonly logger = new Logger(AutomationService.name);
+  private readonly configPath = join(
+    process.cwd(),
+    'data',
+    'automation-config.json',
+  );
+  private config: AutomationConfig = { ...DEFAULT_AUTOMATION_CONFIG };
 
   private history: AutomationExecution[] = [];
 
   constructor(private readonly ordersRepository: OrdersRepository) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.loadConfig();
+  }
 
   async getConfig(): Promise<AutomationConfig> {
     return {
@@ -26,11 +43,14 @@ export class AutomationService {
     };
   }
 
-  async updateConfig(nextConfig: Partial<AutomationConfig>): Promise<AutomationConfig> {
+  async updateConfig(
+    nextConfig: Partial<AutomationConfig>,
+  ): Promise<AutomationConfig> {
     this.config = {
       ...this.config,
       ...nextConfig,
     };
+    await this.saveConfig();
     return this.getConfig();
   }
 
@@ -43,7 +63,8 @@ export class AutomationService {
       type: 'manual',
       status: 'exitosa',
       processedRecords,
-      filename: processedRecords > 0 ? 'dataset-consolidado.csv' : 'sin-dataset.csv',
+      filename:
+        processedRecords > 0 ? 'dataset-consolidado.csv' : 'sin-dataset.csv',
       duration: processedRecords > 0 ? '00:00:04' : '00:00:01',
       observation:
         processedRecords > 0
@@ -58,6 +79,7 @@ export class AutomationService {
       lastRunStatus: execution.status,
       processedRecords,
     };
+    await this.saveConfig();
 
     return execution;
   }
@@ -80,5 +102,33 @@ export class AutomationService {
         observation: 'Primer ciclo automatico pendiente de activacion.',
       },
     ];
+  }
+
+  private async loadConfig(): Promise<void> {
+    try {
+      const content = await readFile(this.configPath, 'utf8');
+      const persistedConfig = JSON.parse(content) as Partial<AutomationConfig>;
+      this.config = {
+        ...DEFAULT_AUTOMATION_CONFIG,
+        ...persistedConfig,
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.logger.warn(
+          `Invalid automation config file, using defaults: ${(error as Error).message}`,
+        );
+      }
+      this.config = { ...DEFAULT_AUTOMATION_CONFIG };
+      await this.saveConfig();
+    }
+  }
+
+  private async saveConfig(): Promise<void> {
+    await mkdir(dirname(this.configPath), { recursive: true });
+    await writeFile(
+      this.configPath,
+      `${JSON.stringify(this.config, null, 2)}\n`,
+      'utf8',
+    );
   }
 }
