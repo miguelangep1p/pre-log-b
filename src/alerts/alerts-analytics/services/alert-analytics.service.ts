@@ -12,12 +12,14 @@ export class AlertAnalyticsService {
     const today = new Date().toISOString().slice(0, 10);
 
     return {
-      sentToday: logs.filter((log) => log.status === 'enviado' && log.createdAt.startsWith(today)).length,
-      failed: logs.filter((log) => log.status === 'fallido').length,
-      read: logs.filter((log) => log.status === 'leido').length,
+      sentToday: logs.filter((log) => log.dispatchStatus === 'enviado' && log.notifiedAt?.startsWith(today)).length,
+      failed: logs.filter((log) => log.dispatchStatus === 'fallido').length,
+      read: logs.filter((log) => log.dispatchStatus === 'leido').length,
       criticalClients: new Set(logs.filter((log) => log.riskLevel === 'critical').map((log) => log.clientName)).size,
+      alertsByModule: this.countBy(logs, (log) => log.sourceModule),
       alertsByType: this.countBy(logs, (log) => log.alertType),
-      alertsByStatus: this.countBy(logs, (log) => log.status),
+      alertsByDispatchStatus: this.countBy(logs, (log) => log.dispatchStatus),
+      alertsByOperationalStatus: this.countBy(logs, (log) => log.operationalStatus),
       alertsLast7Days: this.last7Days(logs),
       topClients: this.topClients(logs),
     };
@@ -52,7 +54,7 @@ export class AlertAnalyticsService {
       if (!current) {
         grouped.set(log.clientName, {
           alertCount: 1,
-          lastAlertAt: log.createdAt,
+          lastAlertAt: log.updatedAt,
           currentRisk: log.riskLevel,
           recommendedAction: log.recommendation,
         });
@@ -60,8 +62,8 @@ export class AlertAnalyticsService {
       }
 
       current.alertCount += 1;
-      if (Date.parse(log.createdAt) > Date.parse(current.lastAlertAt)) {
-        current.lastAlertAt = log.createdAt;
+      if (Date.parse(log.updatedAt) > Date.parse(current.lastAlertAt)) {
+        current.lastAlertAt = log.updatedAt;
         current.currentRisk = log.riskLevel;
         current.recommendedAction = log.recommendation;
       }

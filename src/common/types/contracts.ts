@@ -130,7 +130,9 @@ export interface DashboardGlobePoint {
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 export type AlertChannel = 'whatsapp' | 'email' | 'both';
-export type AlertStatus = 'generado' | 'pendiente' | 'enviado' | 'fallido' | 'leido';
+export type AlertModule = 'lateDelivery' | 'financialImpact' | 'customerDeterioration';
+export type AlertStatus = 'pendiente' | 'enviado' | 'fallido' | 'leido';
+export type AlertOperationalStatus = 'nueva' | 'en_revision' | 'resuelta' | 'cerrada' | 'descartada';
 export type AutomationStatus = 'exitosa' | 'fallida' | 'pendiente' | 'en_proceso';
 
 export interface PredictionResult {
@@ -178,6 +180,7 @@ export interface AlertTemplate {
 
 export interface AlertConfig {
   id: string;
+  sourceModule: AlertModule;
   alertType: string;
   description: string;
   active: boolean;
@@ -224,7 +227,7 @@ export interface AlertDispatchChannelResults {
 export interface AlertDispatchResponse {
   alertId: string;
   message: string;
-  status: AlertStatus;
+  dispatchStatus: AlertStatus;
   results: AlertDispatchChannelResults;
   testDestinationEmail?: string | null;
   testDestinationPhone?: string | null;
@@ -234,6 +237,8 @@ export interface AlertDispatchResponse {
 
 export interface AlertLog {
   id: string;
+  alertCode: string;
+  sourceModule: AlertModule;
   clientName: string;
   clientPhone?: string | null;
   orderId?: string;
@@ -242,8 +247,10 @@ export interface AlertLog {
   probability: number;
   channel: AlertChannel;
   message: string;
-  status: AlertStatus;
+  dispatchStatus: AlertStatus;
+  operationalStatus: AlertOperationalStatus;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface AlertDetail extends AlertLog {
@@ -253,6 +260,10 @@ export interface AlertDetail extends AlertLog {
   recommendation: string;
   timeline: AlertEventTimeline[];
   dispatchResults?: AlertDispatchChannelResults;
+  notifiedAt?: string | null;
+  readAt?: string | null;
+  resolvedAt?: string | null;
+  closedAt?: string | null;
   testDestinationEmail?: string | null;
   testDestinationPhone?: string | null;
   whatsappTemplateName?: string;
@@ -260,7 +271,9 @@ export interface AlertDetail extends AlertLog {
 }
 
 export interface AlertLogFilters {
-  status?: AlertStatus | 'todos';
+  dispatchStatus?: AlertStatus | 'todos';
+  operationalStatus?: AlertOperationalStatus | 'todos';
+  sourceModule?: AlertModule | 'todos';
   alertType?: string;
   riskLevel?: RiskLevel | 'todos';
   client?: string;
@@ -271,8 +284,10 @@ export interface AlertAnalyticsSummary {
   failed: number;
   read: number;
   criticalClients: number;
+  alertsByModule: Array<{ label: string; value: number }>;
   alertsByType: Array<{ label: string; value: number }>;
-  alertsByStatus: Array<{ label: string; value: number }>;
+  alertsByDispatchStatus: Array<{ label: string; value: number }>;
+  alertsByOperationalStatus: Array<{ label: string; value: number }>;
   alertsLast7Days: Array<{ label: string; value: number }>;
   topClients: TopRecurringClient[];
 }

@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 
-import { AlertConfig, AlertEmailSettings, AlertTemplate } from '../../common/types/contracts';
+import { AlertConfig, AlertEmailSettings, AlertModule, AlertTemplate } from '../../common/types/contracts';
 import { EMAIL_TEMPLATE_VARIABLES } from '../constants/email-template-variables';
 
 const TEMPLATE_VARIABLES = [
@@ -95,7 +95,11 @@ export class AlertsService implements OnModuleInit {
     if (existsSync(this.storagePath)) {
       try {
         const parsed = JSON.parse(readFileSync(this.storagePath, 'utf-8')) as AlertConfig[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (
+          Array.isArray(parsed) &&
+          parsed.length > 0 &&
+          parsed.every((item) => typeof item?.id === 'string' && typeof item?.sourceModule === 'string')
+        ) {
           return parsed;
         }
       } catch {
@@ -153,27 +157,66 @@ export class AlertsService implements OnModuleInit {
   private seedConfigs(): AlertConfig[] {
     return [
       this.createConfig(
-        'late-delivery',
-        'Riesgo de entrega tardia',
-        'Detecta pedidos con alta probabilidad de incumplir la fecha estimada.',
+        'M2-001',
+        'lateDelivery',
+        'Pedido con riesgo alto de entrega tardia',
+        'Activa una alerta operativa cuando un pedido presenta riesgo alto de incumplimiento.',
+        'high',
+      ),
+      this.createConfig(
+        'M2-002',
+        'lateDelivery',
+        'Pedido con riesgo critico de entrega tardia',
+        'Prioriza pedidos con riesgo muy alto y desfase operativo relevante.',
         'critical',
       ),
       this.createConfig(
-        'customer-deterioration',
-        'Deterioro del cliente',
-        'Identifica clientes con patron recurrente de incidencias o menor frecuencia.',
+        'M2-003',
+        'lateDelivery',
+        'Acumulacion de retrasos por pedido o zona',
+        'Escala pedidos con retrasos acumulados o diferencia alta frente a lo programado.',
         'high',
       ),
       this.createConfig(
-        'delay-accumulation',
-        'Acumulacion de retrasos',
-        'Agrupa pedidos con retrasos repetidos para intervencion operativa.',
+        'M3-001',
+        'financialImpact',
+        'Pedido con alto impacto financiero',
+        'Advierte sobre perdidas potenciales elevadas en pedidos con exposicion financiera alta.',
         'high',
       ),
       this.createConfig(
-        'critical-client',
-        'Cliente critico por frecuencia de incidencias',
-        'Prioriza clientes con incidencias frecuentes y riesgo comercial alto.',
+        'M3-002',
+        'financialImpact',
+        'Pedido critico por impacto financiero y riesgo operativo',
+        'Combina impacto financiero alto con riesgo operativo para elevar la prioridad.',
+        'critical',
+      ),
+      this.createConfig(
+        'M3-003',
+        'financialImpact',
+        'Rentabilidad baja con perdida potencial relevante',
+        'Identifica pedidos con margen reducido y perdida potencial significativa.',
+        'medium',
+      ),
+      this.createConfig(
+        'M4-001',
+        'customerDeterioration',
+        'Cliente en deterioro',
+        'Detecta clientes en deterioro con alta probabilidad de afectacion comercial.',
+        'critical',
+      ),
+      this.createConfig(
+        'M4-002',
+        'customerDeterioration',
+        'Cliente con recurrencia de incidencias',
+        'Escala clientes con retrasos acumulados o incidencias repetidas.',
+        'high',
+      ),
+      this.createConfig(
+        'M4-003',
+        'customerDeterioration',
+        'Cliente con caida de frecuencia y riesgo comercial',
+        'Monitorea clientes con menor frecuencia de compra y senales tempranas de deterioro.',
         'medium',
       ),
     ];
@@ -181,6 +224,7 @@ export class AlertsService implements OnModuleInit {
 
   private createConfig(
     id: string,
+    sourceModule: AlertModule,
     alertType: string,
     description: string,
     riskThreshold: AlertConfig['riskThreshold'],
@@ -188,6 +232,7 @@ export class AlertsService implements OnModuleInit {
     const now = new Date().toISOString();
     return {
       id,
+      sourceModule,
       alertType,
       description,
       active: true,
