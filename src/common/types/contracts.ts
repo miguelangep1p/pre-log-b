@@ -301,6 +301,7 @@ export interface AlertLog {
   id: string;
   alertCode: string;
   sourceModule: AlertModule;
+  sourceActive: boolean;
   clientName: string;
   clientPhone?: string | null;
   orderId?: string;

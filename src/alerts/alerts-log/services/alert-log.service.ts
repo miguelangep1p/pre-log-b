@@ -792,9 +792,7 @@ export class AlertLogService {
   }
 
   private toDetail(entry: StoredAlertLogEntry): AlertDetail {
-    const { sourceActive, ...detail } = entry;
-    void sourceActive;
-    return detail;
+    return entry;
   }
 
   private buildAlertId(alertCode: string, entityId: string): string {

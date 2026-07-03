@@ -8,6 +8,15 @@ export interface WhatsAppTemplateDispatchResult extends ChannelDispatchResult {
   templatePreview?: string;
 }
 
+interface WhatsAppTemplatePayload {
+  name: string;
+  language: { code: string };
+  components?: Array<{
+    type: 'body';
+    parameters: Array<{ type: 'text'; text: string }>;
+  }>;
+}
+
 const RECORDATORIO_BODY_PREVIEW =
   'Hola {{1}} 😊\nTe escribimos para confirmar tu cita, ¿Nos indicas si se mantiene el horario programado? 📝';
 
@@ -50,16 +59,11 @@ export class WhatsAppService {
           messaging_product: 'whatsapp',
           to: phone,
           type: 'template',
-          template: {
-            name: templateName,
-            language: { code: templateLanguage },
-            components: [
-              {
-                type: 'body',
-                parameters: [{ type: 'text', text: parameterValue }],
-              },
-            ],
-          },
+          template: this.buildTemplatePayload(
+            templateName,
+            templateLanguage,
+            parameterValue,
+          ),
         }),
       },
     );
@@ -82,6 +86,31 @@ export class WhatsAppService {
 
   buildPreview(recipientName: string): string {
     return RECORDATORIO_BODY_PREVIEW.replace('{{1}}', this.normalizeParameter(recipientName));
+  }
+
+  private buildTemplatePayload(
+    name: string,
+    language: string,
+    parameterValue: string,
+  ): WhatsAppTemplatePayload {
+    const template: WhatsAppTemplatePayload = {
+      name,
+      language: { code: language },
+    };
+
+    if (name === 'hello_world') {
+      return template;
+    }
+
+    return {
+      ...template,
+      components: [
+        {
+          type: 'body',
+          parameters: [{ type: 'text', text: parameterValue }],
+        },
+      ],
+    };
   }
 
   private normalizeParameter(value: string): string {

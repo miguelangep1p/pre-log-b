@@ -64,7 +64,7 @@
     },
     {
       "parameters": {
-        "jsCode": "return $input.all().map(item => {\n  let row = item.json;\n  return {\n    json: {\n      \"Order Id\": row.id,\n      \"Customer Id\": row.customer_id,\n      \"Order Date\": row.order_date_dateorders,\n      \"Shipping Date\": row.order_date_dateorders,\n      \"Days for shipping (real)\": row.days_for_shipping_real,\n      \"Days for shipment (scheduled)\": row.days_for_shipment_scheduled,\n      \"Shipping Mode\": row.shipping_mode,\n      \"Order Region\": row.order_region,\n      \"Market\": row.market,\n      \"Category Name\": \"General\", \n      \"Sales\": row.sales,\n      \"Product Price\": row.product_price,\n      \"Order Item Discount\": row.order_item_discount,\n      \"Benefit per order\": row.order_profit_per_order,\n      \"Order Profit Per Order\": row.order_profit_per_order,\n      \"Late_delivery_risk\": row.late_delivery_risk\n    }\n  };\n});"
+        "jsCode": "return $input.all().map(item => {\n  const row = item.json;\n  return {\n    json: {\n      \"Order Id\": row.id,\n      \"Customer Id\": row.customer_id,\n      \"Order Date\": row.order_date_dateorders,\n      \"Shipping Date\": row.shipping_date ?? row.shipping_date_dateorders ?? row.order_date_dateorders,\n      \"Days for shipping (real)\": row.days_for_shipping_real,\n      \"Days for shipment (scheduled)\": row.days_for_shipment_scheduled,\n      \"Shipping Mode\": row.shipping_mode,\n      \"Order Region\": row.order_region,\n      \"Market\": row.market,\n      \"Category Name\": row.category_name ?? \"General\",\n      \"Sales\": row.sales,\n      \"Product Price\": row.product_price,\n      \"Order Item Discount\": row.order_item_discount,\n      \"Benefit per order\": row.benefit_per_order ?? row.order_profit_per_order,\n      \"Order Profit Per Order\": row.order_profit_per_order,\n      \"Late_delivery_risk\": row.late_delivery_risk,\n      \"Customer Segment\": row.customer_segment ?? \"Consumer\"\n    }\n  };\n});"
       },
       "id": "2d08c2dc-6eee-473a-8e26-b160f1c0e870",
       "name": "4. Transformar Headers",
@@ -76,7 +76,9 @@
       "parameters": {
         "operation": "toFile",
         "fileFormat": "csv",
-        "options": {}
+        "options": {
+          "fileName": "erp_sales_orders_{{ $now.format('yyyy-MM-dd_HHmm') }}.csv"
+        }
       },
       "id": "13cc0d90-f029-43de-8173-96178d9b9fa6",
       "name": "5. Convertir a CSV",
@@ -87,7 +89,9 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:3000/datasets/uploads",
+        "url": "http://host.docker.internal:3000/internal/etl/datasets/uploads",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "contentType": "multipart-form-data",
         "bodyParameters": {
@@ -105,12 +109,18 @@
       "name": "6. Subir CSV (Multipart)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.1,
-      "position": [448, -16]
+      "position": [448, -16],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "aWNNNr76ZKgSRjfs",
+          "name": "Header Auth account"
+        }
+      }
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE erp_sales_orders \nSET sync_status = 'SYNCED' \nWHERE id IN ({{ $input.all().map(item => item.json[\"Order Id\"]).join(',') }});",
+        "query": "UPDATE erp_sales_orders \nSET sync_status = 'SYNCED' \nWHERE id IN ({{ $('3. Extraer PENDIENTES').all().map(item => Number(item.json.id)).filter(Number.isFinite).join(',') }});",
         "options": {}
       },
       "id": "0612c68e-3848-4d98-b9d2-61d329cc6b09",

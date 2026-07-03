@@ -1,9 +1,9 @@
 {
-  "active": false,
+  "active": true,
   "frequency": "diaria",
   "scheduledTime": "02:00",
   "keepManualUpload": true,
-  "lastRunStatus": "exitosa",
-  "lastRunAt": "2026-07-03T05:09:13.607Z",
-  "processedRecords": 77
+  "lastRunStatus": "pendiente",
+  "lastRunAt": null,
+  "processedRecords": 0
 }
