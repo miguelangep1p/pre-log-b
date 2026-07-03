@@ -10,5 +10,6 @@ import { AnalyticsService } from './services/analytics.service';
   imports: [DatabaseModule, AuthModule, MlModule],
   controllers: [AnalyticsController],
   providers: [AnalyticsService],
+  exports: [AnalyticsService],
 })
 export class AnalyticsModule {}
