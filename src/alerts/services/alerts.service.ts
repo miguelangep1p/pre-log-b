@@ -2,14 +2,25 @@ import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 
-import { AlertConfig, AlertEmailSettings, AlertModule, AlertTemplate } from '../../common/types/contracts';
+import {
+  AlertConfig,
+  AlertEmailSettings,
+  AlertModule,
+  AlertTemplate,
+} from '../../common/types/contracts';
 import { EMAIL_TEMPLATE_VARIABLES } from '../constants/email-template-variables';
 
 const TEMPLATE_VARIABLES = [
+  '{{codigo_alerta}}',
+  '{{tipo_alerta}}',
   '{{cliente}}',
   '{{pedido}}',
   '{{nivel_riesgo}}',
   '{{probabilidad}}',
+  '{{modulo}}',
+  '{{modelo}}',
+  '{{estado_envio}}',
+  '{{estado_operacion}}',
   '{{fecha_estimada}}',
   '{{dias_retraso}}',
   '{{factor_principal}}',
@@ -18,8 +29,16 @@ const TEMPLATE_VARIABLES = [
 
 @Injectable()
 export class AlertsService implements OnModuleInit {
-  private readonly storagePath = join(process.cwd(), 'data', 'alert-configs.json');
-  private readonly emailSettingsPath = join(process.cwd(), 'data', 'alert-email-settings.json');
+  private readonly storagePath = join(
+    process.cwd(),
+    'data',
+    'alert-configs.json',
+  );
+  private readonly emailSettingsPath = join(
+    process.cwd(),
+    'data',
+    'alert-email-settings.json',
+  );
   private configs: AlertConfig[] = [];
   private emailSettings: AlertEmailSettings = this.createDefaultEmailSettings();
 
@@ -64,7 +83,9 @@ export class AlertsService implements OnModuleInit {
     return this.emailSettings;
   }
 
-  saveEmailSettings(patch: Pick<AlertEmailSettings, 'subject' | 'body'>): AlertEmailSettings {
+  saveEmailSettings(
+    patch: Pick<AlertEmailSettings, 'subject' | 'body'>,
+  ): AlertEmailSettings {
     this.emailSettings = {
       ...this.emailSettings,
       subject: patch.subject,
@@ -94,11 +115,17 @@ export class AlertsService implements OnModuleInit {
   private loadConfigs(): AlertConfig[] {
     if (existsSync(this.storagePath)) {
       try {
-        const parsed = JSON.parse(readFileSync(this.storagePath, 'utf-8')) as AlertConfig[];
+        const parsed = JSON.parse(
+          readFileSync(this.storagePath, 'utf-8'),
+        ) as AlertConfig[];
         if (
           Array.isArray(parsed) &&
           parsed.length > 0 &&
-          parsed.every((item) => typeof item?.id === 'string' && typeof item?.sourceModule === 'string')
+          parsed.every(
+            (item) =>
+              typeof item?.id === 'string' &&
+              typeof item?.sourceModule === 'string',
+          )
         ) {
           return parsed;
         }
@@ -120,7 +147,9 @@ export class AlertsService implements OnModuleInit {
   private loadEmailSettings(): AlertEmailSettings {
     if (existsSync(this.emailSettingsPath)) {
       try {
-        const parsed = JSON.parse(readFileSync(this.emailSettingsPath, 'utf-8')) as AlertEmailSettings;
+        const parsed = JSON.parse(
+          readFileSync(this.emailSettingsPath, 'utf-8'),
+        ) as AlertEmailSettings;
         if (parsed.subject && parsed.body) {
           return {
             ...this.createDefaultEmailSettings(),
@@ -138,17 +167,22 @@ export class AlertsService implements OnModuleInit {
     return seed;
   }
 
-  private persistEmailSettings(settings: AlertEmailSettings = this.emailSettings) {
+  private persistEmailSettings(
+    settings: AlertEmailSettings = this.emailSettings,
+  ) {
     mkdirSync(dirname(this.emailSettingsPath), { recursive: true });
-    writeFileSync(this.emailSettingsPath, JSON.stringify(settings, null, 2), 'utf-8');
+    writeFileSync(
+      this.emailSettingsPath,
+      JSON.stringify(settings, null, 2),
+      'utf-8',
+    );
   }
 
   private createDefaultEmailSettings(): AlertEmailSettings {
     const now = new Date().toISOString();
     return {
-      subject: 'Alerta SILOC - {{tipo_alerta}}',
-      body:
-        'Hola {{cliente}}, detectamos un riesgo {{nivel_riesgo}} asociado al pedido {{pedido}}. Probabilidad: {{probabilidad}}%. Factor principal: {{factor_principal}}. Recomendacion: {{recomendacion}}.',
+      subject: 'SILOC | {{modulo}} | {{tipo_alerta}} | Riesgo {{nivel_riesgo}}',
+      body: 'SILOC ha generado la alerta {{codigo_alerta}} para revision. Modulo: {{modulo}}. Cliente: {{cliente}}. Pedido: {{pedido}}. Riesgo: {{nivel_riesgo}}. Probabilidad: {{probabilidad}}%. Modelo: {{modelo}}. Factor principal: {{factor_principal}}. Estado de envio: {{estado_envio}}. Estado operativo: {{estado_operacion}}. Accion sugerida: {{recomendacion}}.',
       variables: [...EMAIL_TEMPLATE_VARIABLES],
       updatedAt: now,
     };
@@ -241,8 +275,7 @@ export class AlertsService implements OnModuleInit {
       frequency: 'inmediata',
       template: {
         id: `template-${id}`,
-        body:
-          'Hola {{cliente}}, detectamos un riesgo {{nivel_riesgo}} asociado al pedido {{pedido}}. Probabilidad: {{probabilidad}}%. Factor principal: {{factor_principal}}. Recomendacion: {{recomendacion}}.',
+        body: 'SILOC registro la alerta {{tipo_alerta}} para revision. Cliente: {{cliente}}. Pedido: {{pedido}}. Riesgo: {{nivel_riesgo}}. Probabilidad: {{probabilidad}}%. Factor principal: {{factor_principal}}. Accion sugerida: {{recomendacion}}.',
         variables: TEMPLATE_VARIABLES,
         updatedAt: now,
       },

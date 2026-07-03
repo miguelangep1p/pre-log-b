@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 
 import { AlertChannel, AlertConfig } from '../../common/types/contracts';
 import { AppConfigService } from '../../config/app-config.service';
-import { ChannelDispatchResult, ResendEmailService } from './resend-email.service';
+import {
+  ChannelDispatchResult,
+  ResendEmailService,
+} from './resend-email.service';
 import { WhatsAppService } from './whatsapp.service';
 
 export interface AlertDispatchChannelResults {
@@ -15,6 +18,7 @@ export interface AlertDispatchContext {
   clientName: string;
   emailSubject: string;
   emailBody: string;
+  emailHtml?: string;
 }
 
 export interface AlertDispatchOutcome {
@@ -39,11 +43,18 @@ export class AlertDispatchService {
     const results: AlertDispatchChannelResults = {};
 
     if (channel === 'email') {
-      results.email = await this.resendEmailService.sendAlert(context.emailSubject, context.emailBody);
+      results.email = await this.resendEmailService.sendAlert(
+        context.emailSubject,
+        context.emailBody,
+        context.emailHtml,
+      );
       return { results };
     }
 
-    const whatsappResult = await this.whatsAppService.sendTemplate(context.clientName, whatsappPhone);
+    const whatsappResult = await this.whatsAppService.sendTemplate(
+      context.clientName,
+      whatsappPhone,
+    );
     results.whatsapp = whatsappResult;
     return {
       results,
@@ -66,6 +77,9 @@ export class AlertDispatchService {
     if (channel === 'whatsapp') {
       return this.appConfig.isWhatsAppDispatchConfigured();
     }
-    return this.appConfig.isEmailDispatchConfigured() || this.appConfig.isWhatsAppDispatchConfigured();
+    return (
+      this.appConfig.isEmailDispatchConfigured() ||
+      this.appConfig.isWhatsAppDispatchConfigured()
+    );
   }
 }

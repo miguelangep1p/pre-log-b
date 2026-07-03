@@ -13,11 +13,16 @@ export interface ChannelDispatchResult {
 export class ResendEmailService {
   constructor(private readonly appConfig: AppConfigService) {}
 
-  async sendAlert(subject: string, body: string): Promise<ChannelDispatchResult> {
+  async sendAlert(
+    subject: string,
+    body: string,
+    html?: string,
+  ): Promise<ChannelDispatchResult> {
     if (!this.appConfig.isEmailDispatchConfigured()) {
       return {
         ok: false,
-        error: 'Correo no configurado. Define MAIL_PASS, MAIL_FROM y ALERT_TEST_EMAIL.',
+        error:
+          'Correo no configurado. Define MAIL_PASS, MAIL_FROM y ALERT_TEST_EMAIL.',
       };
     }
 
@@ -37,11 +42,13 @@ export class ResendEmailService {
         to: this.appConfig.alertTestEmail!,
         subject,
         text: body,
+        html,
       });
 
       return { ok: true, messageId: info.messageId };
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Error al enviar correo SMTP';
+      const message =
+        error instanceof Error ? error.message : 'Error al enviar correo SMTP';
       return { ok: false, error: message };
     }
   }

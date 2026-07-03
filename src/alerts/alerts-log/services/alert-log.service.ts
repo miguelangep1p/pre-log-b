@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { AnalyticsService } from '../../../analytics/services/analytics.service';
 import {
@@ -19,11 +23,20 @@ import { AlertDispatchService } from '../../../notifications/services/alert-disp
 import { TemplateRendererService } from '../../../notifications/services/template-renderer.service';
 import { AlertsService } from '../../services/alerts.service';
 import type { UpdateAlertStateDto } from '../dto/update-alert-state.dto';
-import { AlertLogStoreService, StoredAlertLogEntry } from './alert-log-store.service';
+import {
+  AlertLogStoreService,
+  StoredAlertLogEntry,
+} from './alert-log-store.service';
 
-type LateDeliverySnapshot = Awaited<ReturnType<AnalyticsService['getLateDelivery']>>;
-type FinancialImpactSnapshot = Awaited<ReturnType<AnalyticsService['getFinancialImpact']>>;
-type CustomerDeteriorationSnapshot = Awaited<ReturnType<AnalyticsService['getCustomerDeterioration']>>;
+type LateDeliverySnapshot = Awaited<
+  ReturnType<AnalyticsService['getLateDelivery']>
+>;
+type FinancialImpactSnapshot = Awaited<
+  ReturnType<AnalyticsService['getFinancialImpact']>
+>;
+type CustomerDeteriorationSnapshot = Awaited<
+  ReturnType<AnalyticsService['getCustomerDeterioration']>
+>;
 
 interface AlertCandidate extends AlertDetail {
   sourceActive: boolean;
@@ -45,31 +58,57 @@ export class AlertLogService {
   async getLogs(filters: AlertLogFilters = {}): Promise<AlertLog[]> {
     return (await this.syncAndGetDetails())
       .filter((log) => this.matchesFilters(log, filters))
-      .map(({ configId, modelName, mainFactor, recommendation, timeline, dispatchResults, ...log }) => log)
+      .map(
+        ({
+          configId,
+          modelName,
+          mainFactor,
+          recommendation,
+          timeline,
+          dispatchResults,
+          ...log
+        }) => log,
+      )
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }
 
   async getDetail(id: string): Promise<AlertDetail> {
-    const detail = (await this.syncAndGetDetails()).find((item) => item.id === id);
+    const detail = (await this.syncAndGetDetails()).find(
+      (item) => item.id === id,
+    );
     if (!detail) {
       throw new NotFoundException(`Alert log ${id} not found`);
     }
     return detail;
   }
 
-  async dispatch(id: string, channel: 'email' | 'whatsapp', phone?: string): Promise<AlertDispatchResponse> {
+  async dispatch(
+    id: string,
+    channel: 'email' | 'whatsapp',
+    phone?: string,
+  ): Promise<AlertDispatchResponse> {
     const detail = await this.getDetail(id);
     const config = this.alertsService.getById(detail.configId);
     const emailSettings = this.alertsService.getEmailSettings();
-    const emailContent = this.templateRenderer.renderEmail(emailSettings.subject, emailSettings.body, {
-      clientName: detail.clientName,
-      orderId: detail.orderId,
-      alertType: detail.alertType,
-      riskLevel: detail.riskLevel,
-      probability: detail.probability,
-      mainFactor: detail.mainFactor,
-      recommendation: detail.recommendation,
-    });
+    const emailContent = this.templateRenderer.renderEmail(
+      emailSettings.subject,
+      emailSettings.body,
+      {
+        alertCode: detail.alertCode,
+        sourceModule: detail.sourceModule,
+        clientName: detail.clientName,
+        orderId: detail.orderId,
+        alertType: detail.alertType,
+        riskLevel: detail.riskLevel,
+        probability: detail.probability,
+        modelName: detail.modelName,
+        dispatchStatus: detail.dispatchStatus,
+        operationalStatus: detail.operationalStatus,
+        mainFactor: detail.mainFactor,
+        recommendation: detail.recommendation,
+        generatedAt: detail.createdAt,
+      },
+    );
 
     const outcome = await this.alertDispatchService.dispatchChannel(
       {
@@ -77,6 +116,7 @@ export class AlertLogService {
         clientName: detail.clientName,
         emailSubject: emailContent.subject,
         emailBody: emailContent.body,
+        emailHtml: emailContent.html,
       },
       channel,
       phone,
@@ -88,26 +128,38 @@ export class AlertLogService {
       ...outcome.results,
     };
     const destinations = this.alertDispatchService.getTestDestinations();
-    const dispatchStatus = this.resolveDispatchStatus(config.channel, mergedResults);
+    const dispatchStatus = this.resolveDispatchStatus(
+      config.channel,
+      mergedResults,
+    );
     const now = new Date().toISOString();
-    const channelResult = channel === 'email' ? mergedResults.email : mergedResults.whatsapp;
+    const channelResult =
+      channel === 'email' ? mergedResults.email : mergedResults.whatsapp;
     const updated: StoredAlertLogEntry = {
       ...persisted,
       dispatchStatus,
       dispatchResults: mergedResults,
       updatedAt: now,
-      notifiedAt: channelResult?.ok ? now : persisted.notifiedAt ?? null,
+      notifiedAt: channelResult?.ok ? now : (persisted.notifiedAt ?? null),
       testDestinationEmail: destinations.testDestinationEmail,
       testDestinationPhone: phone ?? destinations.testDestinationPhone,
-      whatsappTemplateName: outcome.whatsappTemplateName ?? persisted.whatsappTemplateName,
-      whatsappTemplatePreview: outcome.whatsappTemplatePreview ?? persisted.whatsappTemplatePreview,
-      timeline: this.appendDispatchTimeline(persisted.timeline, channel, mergedResults),
+      whatsappTemplateName:
+        outcome.whatsappTemplateName ?? persisted.whatsappTemplateName,
+      whatsappTemplatePreview:
+        outcome.whatsappTemplatePreview ?? persisted.whatsappTemplatePreview,
+      timeline: this.appendDispatchTimeline(
+        persisted.timeline,
+        channel,
+        mergedResults,
+      ),
     };
 
     this.logStore.save(updated);
 
     if (!channelResult?.ok) {
-      throw new BadRequestException(channelResult?.error ?? 'No se pudo enviar la alerta');
+      throw new BadRequestException(
+        channelResult?.error ?? 'No se pudo enviar la alerta',
+      );
     }
 
     return {
@@ -122,7 +174,10 @@ export class AlertLogService {
     };
   }
 
-  async updateState(id: string, patch: UpdateAlertStateDto): Promise<AlertDetail> {
+  async updateState(
+    id: string,
+    patch: UpdateAlertStateDto,
+  ): Promise<AlertDetail> {
     await this.syncAndGetDetails();
     const persisted = this.requireStored(id);
     const now = new Date().toISOString();
@@ -134,17 +189,29 @@ export class AlertLogService {
     let closedAt = persisted.closedAt ?? null;
 
     if (patch.dispatchStatus === 'leido') {
-      if (persisted.dispatchStatus !== 'enviado' && persisted.dispatchStatus !== 'leido') {
-        throw new BadRequestException('Solo las alertas enviadas pueden marcarse como leidas');
+      if (
+        persisted.dispatchStatus !== 'enviado' &&
+        persisted.dispatchStatus !== 'leido'
+      ) {
+        throw new BadRequestException(
+          'Solo las alertas enviadas pueden marcarse como leidas',
+        );
       }
       if (persisted.dispatchStatus !== 'leido') {
         dispatchStatus = 'leido';
         readAt = now;
-        timeline = this.appendTimeline(timeline, 'Alerta marcada como leida', now);
+        timeline = this.appendTimeline(
+          timeline,
+          'Alerta marcada como leida',
+          now,
+        );
       }
     }
 
-    if (patch.operationalStatus && patch.operationalStatus !== persisted.operationalStatus) {
+    if (
+      patch.operationalStatus &&
+      patch.operationalStatus !== persisted.operationalStatus
+    ) {
       operationalStatus = patch.operationalStatus;
       timeline = this.appendTimeline(
         timeline,
@@ -158,7 +225,10 @@ export class AlertLogService {
       } else if (operationalStatus === 'cerrada') {
         closedAt = now;
         resolvedAt = resolvedAt ?? now;
-      } else if (operationalStatus === 'nueva' || operationalStatus === 'en_revision') {
+      } else if (
+        operationalStatus === 'nueva' ||
+        operationalStatus === 'en_revision'
+      ) {
         resolvedAt = null;
         closedAt = null;
       }
@@ -180,12 +250,16 @@ export class AlertLogService {
   }
 
   async getAllDetails(): Promise<AlertDetail[]> {
-    return (await this.syncAndGetDetails()).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    return (await this.syncAndGetDetails()).sort(
+      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+    );
   }
 
   private async syncAndGetDetails(): Promise<AlertDetail[]> {
     const candidates = await this.buildCandidates();
-    const existingById = new Map(this.logStore.getAll().map((entry) => [entry.id, entry]));
+    const existingById = new Map(
+      this.logStore.getAll().map((entry) => [entry.id, entry]),
+    );
     const nextEntries: StoredAlertLogEntry[] = [];
     const seen = new Set<string>();
     const now = new Date().toISOString();
@@ -202,23 +276,33 @@ export class AlertLogService {
           operationalStatus: 'nueva',
           createdAt: candidate.createdAt,
           updatedAt: candidate.updatedAt,
-          timeline: this.buildDefaultTimeline(candidate.createdAt, candidate.alertType),
+          timeline: this.buildDefaultTimeline(
+            candidate.createdAt,
+            candidate.alertType,
+          ),
         });
         continue;
       }
 
       const wasInactive = !existing.sourceActive;
-      const shouldReopen = wasInactive && existing.operationalStatus !== 'descartada';
+      const shouldReopen =
+        wasInactive && existing.operationalStatus !== 'descartada';
       nextEntries.push({
         ...existing,
         ...candidate,
         sourceActive: true,
         operationalStatus: shouldReopen ? 'nueva' : existing.operationalStatus,
-        resolvedAt: shouldReopen ? null : existing.resolvedAt ?? null,
-        closedAt: shouldReopen ? null : existing.closedAt ?? null,
-        updatedAt: shouldReopen ? now : this.latestTimestamp(existing.updatedAt, candidate.updatedAt),
+        resolvedAt: shouldReopen ? null : (existing.resolvedAt ?? null),
+        closedAt: shouldReopen ? null : (existing.closedAt ?? null),
+        updatedAt: shouldReopen
+          ? now
+          : this.latestTimestamp(existing.updatedAt, candidate.updatedAt),
         timeline: shouldReopen
-          ? this.appendTimeline(existing.timeline, 'Alerta reactivada por condicion vigente', now)
+          ? this.appendTimeline(
+              existing.timeline,
+              'Alerta reactivada por condicion vigente',
+              now,
+            )
           : existing.timeline,
       });
     }
@@ -228,17 +312,24 @@ export class AlertLogService {
         continue;
       }
 
-      const shouldResolve = existing.sourceActive && ['nueva', 'en_revision'].includes(existing.operationalStatus);
+      const shouldResolve =
+        existing.sourceActive &&
+        ['nueva', 'en_revision'].includes(existing.operationalStatus);
       nextEntries.push({
         ...existing,
         sourceActive: false,
-        operationalStatus: shouldResolve ? 'resuelta' : existing.operationalStatus,
-        resolvedAt: shouldResolve ? now : existing.resolvedAt ?? null,
+        operationalStatus: shouldResolve
+          ? 'resuelta'
+          : existing.operationalStatus,
+        resolvedAt: shouldResolve ? now : (existing.resolvedAt ?? null),
         updatedAt: now,
-        timeline:
-          existing.sourceActive
-            ? this.appendTimeline(existing.timeline, 'Condicion normalizada desde el modulo origen', now)
-            : existing.timeline,
+        timeline: existing.sourceActive
+          ? this.appendTimeline(
+              existing.timeline,
+              'Condicion normalizada desde el modulo origen',
+              now,
+            )
+          : existing.timeline,
       });
     }
 
@@ -247,13 +338,28 @@ export class AlertLogService {
   }
 
   private async buildCandidates(): Promise<AlertCandidate[]> {
-    const configMap = new Map(this.alertsService.getConfigs().filter((config) => config.active).map((config) => [config.id, config]));
-    const [lateDelivery, financialImpact, customerDeterioration, orders] = await Promise.all([
-      this.analyticsService.getLateDelivery({ page: '1', pageSize: SYNC_PAGE_SIZE }),
-      this.analyticsService.getFinancialImpact({ page: '1', pageSize: SYNC_PAGE_SIZE }),
-      this.analyticsService.getCustomerDeterioration({ page: '1', pageSize: SYNC_PAGE_SIZE }),
-      this.ordersRepository.findAll(),
-    ]);
+    const configMap = new Map(
+      this.alertsService
+        .getConfigs()
+        .filter((config) => config.active)
+        .map((config) => [config.id, config]),
+    );
+    const [lateDelivery, financialImpact, customerDeterioration, orders] =
+      await Promise.all([
+        this.analyticsService.getLateDelivery({
+          page: '1',
+          pageSize: SYNC_PAGE_SIZE,
+        }),
+        this.analyticsService.getFinancialImpact({
+          page: '1',
+          pageSize: SYNC_PAGE_SIZE,
+        }),
+        this.analyticsService.getCustomerDeterioration({
+          page: '1',
+          pageSize: SYNC_PAGE_SIZE,
+        }),
+        this.ordersRepository.findAll(),
+      ]);
 
     const ordersById = new Map(orders.map((order) => [order.orderId, order]));
     const customerUpdatedAt = new Map<string, string>();
@@ -275,26 +381,39 @@ export class AlertLogService {
 
     return [
       ...this.buildLateDeliveryCandidates(lateDelivery, ordersById, configMap),
-      ...this.buildFinancialImpactCandidates(financialImpact, ordersById, configMap),
-      ...this.buildCustomerCandidates(customerDeterioration, customerUpdatedAt, configMap),
+      ...this.buildFinancialImpactCandidates(
+        financialImpact,
+        ordersById,
+        configMap,
+      ),
+      ...this.buildCustomerCandidates(
+        customerDeterioration,
+        customerUpdatedAt,
+        configMap,
+      ),
     ];
   }
 
   private buildLateDeliveryCandidates(
     snapshot: LateDeliverySnapshot,
-    ordersById: Map<string, Awaited<ReturnType<OrdersRepository['findAll']>>[number]>,
+    ordersById: Map<
+      string,
+      Awaited<ReturnType<OrdersRepository['findAll']>>[number]
+    >,
     configMap: Map<string, AlertConfig>,
   ): AlertCandidate[] {
     const candidates: AlertCandidate[] = [];
 
     snapshot.rows.forEach((row) => {
       const order = ordersById.get(row.orderId);
-      const clientName = order?.customerName ?? order?.customerId ?? 'Cliente sin identificar';
+      const clientName =
+        order?.customerName ?? order?.customerId ?? 'Cliente sin identificar';
       const common = {
         clientName,
         clientPhone: order?.customerPhone ?? null,
         orderId: row.orderId,
-        createdAt: order?.updatedAt ?? order?.createdAt ?? new Date(0).toISOString(),
+        createdAt:
+          order?.updatedAt ?? order?.createdAt ?? new Date(0).toISOString(),
       };
 
       if (row.riskLevel === 'HIGH') {
@@ -305,7 +424,8 @@ export class AlertLogService {
           probability: this.normalize(row.difference / 10 + 0.68, 0.68, 0.92),
           modelName: ML_MODEL_NAMES.lateDelivery,
           mainFactor: `Diferencia operativa de ${row.difference} dias frente a lo programado`,
-          recommendation: 'Priorizar seguimiento del pedido y validar capacidad de entrega con operaciones.',
+          recommendation:
+            'Priorizar seguimiento del pedido y validar capacidad de entrega con operaciones.',
         });
       }
 
@@ -317,7 +437,8 @@ export class AlertLogService {
           probability: this.normalize(0.9 + row.difference / 100, 0.9, 0.99),
           modelName: ML_MODEL_NAMES.lateDelivery,
           mainFactor: `Desfase critico de ${row.difference} dias en el pedido`,
-          recommendation: 'Escalar el caso al responsable logistico y confirmar plan de contingencia inmediato.',
+          recommendation:
+            'Escalar el caso al responsable logistico y confirmar plan de contingencia inmediato.',
         });
       }
 
@@ -329,7 +450,8 @@ export class AlertLogService {
           probability: this.normalize(0.72 + row.difference / 100, 0.72, 0.95),
           modelName: ML_MODEL_NAMES.lateDelivery,
           mainFactor: `Retraso acumulado en ${row.region ?? 'la zona operativa'} con modo ${row.shippingMode ?? 'sin definir'}`,
-          recommendation: 'Revisar la cola operativa de la zona y redistribuir capacidad de despacho.',
+          recommendation:
+            'Revisar la cola operativa de la zona y redistribuir capacidad de despacho.',
         });
       }
     });
@@ -339,19 +461,24 @@ export class AlertLogService {
 
   private buildFinancialImpactCandidates(
     snapshot: FinancialImpactSnapshot,
-    ordersById: Map<string, Awaited<ReturnType<OrdersRepository['findAll']>>[number]>,
+    ordersById: Map<
+      string,
+      Awaited<ReturnType<OrdersRepository['findAll']>>[number]
+    >,
     configMap: Map<string, AlertConfig>,
   ): AlertCandidate[] {
     const candidates: AlertCandidate[] = [];
 
     snapshot.rows.forEach((row) => {
       const order = ordersById.get(row.orderId);
-      const clientName = order?.customerName ?? order?.customerId ?? 'Cliente sin identificar';
+      const clientName =
+        order?.customerName ?? order?.customerId ?? 'Cliente sin identificar';
       const common = {
         clientName,
         clientPhone: order?.customerPhone ?? null,
         orderId: row.orderId,
-        createdAt: order?.updatedAt ?? order?.createdAt ?? new Date(0).toISOString(),
+        createdAt:
+          order?.updatedAt ?? order?.createdAt ?? new Date(0).toISOString(),
       };
 
       if (row.impact === 'Alto') {
@@ -362,7 +489,8 @@ export class AlertLogService {
           probability: row.critical ? 0.91 : 0.83,
           modelName: ML_MODEL_NAMES.benefitImpact,
           mainFactor: `Perdida potencial estimada de ${row.potentialLoss.toFixed(2)}`,
-          recommendation: 'Revisar condiciones comerciales del pedido y validar el impacto antes de ejecutar.',
+          recommendation:
+            'Revisar condiciones comerciales del pedido y validar el impacto antes de ejecutar.',
         });
       }
 
@@ -374,7 +502,8 @@ export class AlertLogService {
           probability: 0.95,
           modelName: ML_MODEL_NAMES.benefitImpact,
           mainFactor: `Cruce critico entre impacto ${row.impact.toLowerCase()} y riesgo operativo ${row.riskLevel.toLowerCase()}`,
-          recommendation: 'Escalar a finanzas y operaciones para decidir continuidad, reajuste o bloqueo del pedido.',
+          recommendation:
+            'Escalar a finanzas y operaciones para decidir continuidad, reajuste o bloqueo del pedido.',
         });
       }
 
@@ -386,7 +515,8 @@ export class AlertLogService {
           probability: row.potentialLoss > 500 ? 0.79 : 0.67,
           modelName: ML_MODEL_NAMES.benefitImpact,
           mainFactor: `Rentabilidad de ${(row.profitabilityRatio * 100).toFixed(1)}% con perdida potencial activa`,
-          recommendation: 'Ajustar descuentos, costo logistico o aprobacion comercial antes de continuar.',
+          recommendation:
+            'Ajustar descuentos, costo logistico o aprobacion comercial antes de continuar.',
         });
       }
     });
@@ -407,7 +537,8 @@ export class AlertLogService {
         clientName,
         clientPhone: null,
         orderId: undefined,
-        createdAt: customerUpdatedAt.get(row.customerId) ?? new Date(0).toISOString(),
+        createdAt:
+          customerUpdatedAt.get(row.customerId) ?? new Date(0).toISOString(),
       };
 
       if (row.status === 'En Deterioro') {
@@ -418,7 +549,8 @@ export class AlertLogService {
           probability: 0.93,
           modelName: ML_MODEL_NAMES.customerDeterioration,
           mainFactor: `${row.accumulatedDelays} retrasos acumulados con estado de deterioro`,
-          recommendation: 'Coordinar plan de retencion y revisar incidencias historicas del cliente.',
+          recommendation:
+            'Coordinar plan de retencion y revisar incidencias historicas del cliente.',
         });
       }
 
@@ -427,10 +559,15 @@ export class AlertLogService {
           ...common,
           entityId: row.customerId,
           riskLevel: row.accumulatedDelays >= 5 ? 'critical' : 'high',
-          probability: this.normalize(0.7 + row.accumulatedDelays / 20, 0.7, 0.94),
+          probability: this.normalize(
+            0.7 + row.accumulatedDelays / 20,
+            0.7,
+            0.94,
+          ),
           modelName: ML_MODEL_NAMES.customerDeterioration,
           mainFactor: `Recurrencia de incidencias con ${row.accumulatedDelays} retrasos acumulados`,
-          recommendation: 'Asignar seguimiento comercial y revisar causas de servicio repetidas.',
+          recommendation:
+            'Asignar seguimiento comercial y revisar causas de servicio repetidas.',
         });
       }
 
@@ -442,7 +579,8 @@ export class AlertLogService {
           probability: row.status === 'En Deterioro' ? 0.8 : 0.66,
           modelName: ML_MODEL_NAMES.customerDeterioration,
           mainFactor: `Frecuencia de compra ${row.purchaseFrequency.toFixed(2)} con senales de desgaste`,
-          recommendation: 'Preparar accion preventiva con el ejecutivo comercial y validar la ultima experiencia del cliente.',
+          recommendation:
+            'Preparar accion preventiva con el ejecutivo comercial y validar la ultima experiencia del cliente.',
         });
       }
     });
@@ -540,10 +678,16 @@ export class AlertLogService {
     };
   }
 
-  private buildDefaultTimeline(createdAt: string, alertType: string): AlertEventTimeline[] {
+  private buildDefaultTimeline(
+    createdAt: string,
+    alertType: string,
+  ): AlertEventTimeline[] {
     return [
       { event: `Alerta generada: ${alertType}`, timestamp: createdAt },
-      { event: 'Registro agregado a la bitacora central', timestamp: createdAt },
+      {
+        event: 'Registro agregado a la bitacora central',
+        timestamp: createdAt,
+      },
     ];
   }
 
@@ -562,17 +706,30 @@ export class AlertLogService {
           ? 'WhatsApp enviado'
           : 'Error en envio de WhatsApp';
 
-    return this.appendTimeline(this.appendTimeline(timeline, `Intento de envio por ${channel}`, now), label, now);
+    return this.appendTimeline(
+      this.appendTimeline(timeline, `Intento de envio por ${channel}`, now),
+      label,
+      now,
+    );
   }
 
-  private appendTimeline(timeline: AlertEventTimeline[], event: string, timestamp: string): AlertEventTimeline[] {
+  private appendTimeline(
+    timeline: AlertEventTimeline[],
+    event: string,
+    timestamp: string,
+  ): AlertEventTimeline[] {
     return [...timeline, { event, timestamp }];
   }
 
-  private resolveDispatchStatus(configChannel: AlertChannel, results: AlertDispatchChannelResults): AlertLog['dispatchStatus'] {
+  private resolveDispatchStatus(
+    configChannel: AlertChannel,
+    results: AlertDispatchChannelResults,
+  ): AlertLog['dispatchStatus'] {
     const required: Array<'email' | 'whatsapp'> = [];
-    if (configChannel === 'email' || configChannel === 'both') required.push('email');
-    if (configChannel === 'whatsapp' || configChannel === 'both') required.push('whatsapp');
+    if (configChannel === 'email' || configChannel === 'both')
+      required.push('email');
+    if (configChannel === 'whatsapp' || configChannel === 'both')
+      required.push('whatsapp');
 
     const attempted = required.filter((item) => results[item] !== undefined);
     if (attempted.length === 0) return 'pendiente';
@@ -582,7 +739,11 @@ export class AlertLogService {
   }
 
   private matchesFilters(log: AlertDetail, filters: AlertLogFilters): boolean {
-    if (filters.dispatchStatus && filters.dispatchStatus !== 'todos' && log.dispatchStatus !== filters.dispatchStatus) {
+    if (
+      filters.dispatchStatus &&
+      filters.dispatchStatus !== 'todos' &&
+      log.dispatchStatus !== filters.dispatchStatus
+    ) {
       return false;
     }
     if (
@@ -592,16 +753,31 @@ export class AlertLogService {
     ) {
       return false;
     }
-    if (filters.sourceModule && filters.sourceModule !== 'todos' && log.sourceModule !== filters.sourceModule) {
+    if (
+      filters.sourceModule &&
+      filters.sourceModule !== 'todos' &&
+      log.sourceModule !== filters.sourceModule
+    ) {
       return false;
     }
-    if (filters.alertType && filters.alertType !== 'todos' && log.alertType !== filters.alertType) {
+    if (
+      filters.alertType &&
+      filters.alertType !== 'todos' &&
+      log.alertType !== filters.alertType
+    ) {
       return false;
     }
-    if (filters.riskLevel && filters.riskLevel !== 'todos' && log.riskLevel !== filters.riskLevel) {
+    if (
+      filters.riskLevel &&
+      filters.riskLevel !== 'todos' &&
+      log.riskLevel !== filters.riskLevel
+    ) {
       return false;
     }
-    if (filters.client && !log.clientName.toLowerCase().includes(filters.client.toLowerCase())) {
+    if (
+      filters.client &&
+      !log.clientName.toLowerCase().includes(filters.client.toLowerCase())
+    ) {
       return false;
     }
     return true;
@@ -633,7 +809,10 @@ export class AlertLogService {
     return Date.parse(current) >= Date.parse(candidate) ? current : candidate;
   }
 
-  private matchesRiskThreshold(riskLevel: RiskLevel, threshold: Exclude<RiskLevel, 'low'>): boolean {
+  private matchesRiskThreshold(
+    riskLevel: RiskLevel,
+    threshold: Exclude<RiskLevel, 'low'>,
+  ): boolean {
     const weight: Record<RiskLevel, number> = {
       low: 1,
       medium: 2,

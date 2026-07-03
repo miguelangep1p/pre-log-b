@@ -255,13 +255,19 @@ export interface AlertEmailSettings {
 }
 
 export interface AlertEmailRenderContext {
+  alertCode: string;
+  sourceModule: AlertModule;
   clientName: string;
   orderId?: string;
   alertType: string;
   riskLevel: RiskLevel;
   probability: number;
+  modelName: string;
+  dispatchStatus: AlertStatus;
+  operationalStatus: AlertOperationalStatus;
   mainFactor: string;
   recommendation: string;
+  generatedAt: string;
 }
 
 export interface AlertEventTimeline {
