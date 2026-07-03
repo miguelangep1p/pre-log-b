@@ -130,10 +130,22 @@ export interface DashboardGlobePoint {
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 export type AlertChannel = 'whatsapp' | 'email' | 'both';
-export type AlertModule = 'lateDelivery' | 'financialImpact' | 'customerDeterioration';
+export type AlertModule =
+  | 'lateDelivery'
+  | 'financialImpact'
+  | 'customerDeterioration';
 export type AlertStatus = 'pendiente' | 'enviado' | 'fallido' | 'leido';
-export type AlertOperationalStatus = 'nueva' | 'en_revision' | 'resuelta' | 'cerrada' | 'descartada';
-export type AutomationStatus = 'exitosa' | 'fallida' | 'pendiente' | 'en_proceso';
+export type AlertOperationalStatus =
+  | 'nueva'
+  | 'en_revision'
+  | 'resuelta'
+  | 'cerrada'
+  | 'descartada';
+export type AutomationStatus =
+  | 'exitosa'
+  | 'fallida'
+  | 'pendiente'
+  | 'en_proceso';
 
 export interface PredictionResult {
   id: string;
@@ -147,6 +159,50 @@ export interface PredictionResult {
   mainFactor: string;
   recommendation: string;
   createdAt: string;
+}
+
+export interface CustomerRetentionRecommendationResponse {
+  customerId: string;
+  clientName: string;
+  segment: string | null;
+  generatedAt: string;
+  riskPrediction: {
+    modelName: string | null;
+    probability: number | null;
+    riskLevel: RiskLevel | null;
+    mainFactor: string | null;
+    baseRecommendation: string | null;
+  };
+  snapshot: {
+    totalOrders: number;
+    delayedOrders: number;
+    delayedOrdersPercentage: number;
+    accumulatedDelays: number;
+    averageDaysBetweenOrders: number | null;
+    daysSinceLastOrder: number | null;
+    lastOrderDate: string | null;
+    totalSales: number;
+    averageSales: number;
+    averageProfitPerOrder: number;
+    averageDelayGapDays: number | null;
+    salesFromDelayedOrders: number;
+  };
+  recentOrders: Array<{
+    orderId: string;
+    orderDate: string | null;
+    shippingMode: string | null;
+    orderRegion: string | null;
+    market: string | null;
+    sales: number | null;
+    orderProfitPerOrder: number | null;
+    lateDeliveryRisk: number | null;
+    delayGapDays: number | null;
+  }>;
+  summary: string;
+  recommendedActions: string[];
+  serviceFocus: string[];
+  retentionPriority: RiskLevel;
+  rationale: string;
 }
 
 export interface AutomationConfig {

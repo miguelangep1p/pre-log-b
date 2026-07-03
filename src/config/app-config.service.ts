@@ -32,6 +32,21 @@ export class AppConfigService {
     return process.env.FASTAPI_ML_URL ?? 'http://localhost:8000';
   }
 
+  get deepSeekApiKey(): string | null {
+    return this.readOptionalEnv('DEEPSEEK_API_KEY');
+  }
+
+  get deepSeekBaseUrl(): string {
+    return (
+      process.env.DEEPSEEK_BASE_URL?.trim().replace(/\/$/, '') ||
+      'https://api.deepseek.com'
+    );
+  }
+
+  get deepSeekModel(): string {
+    return process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-flash';
+  }
+
   get keycloakIssuer(): string {
     return process.env.KEYCLOAK_ISSUER ?? 'http://localhost:8080/realms/siloc';
   }
@@ -114,6 +129,10 @@ export class AppConfigService {
     return (
       this.isEmailDispatchConfigured() || this.isWhatsAppDispatchConfigured()
     );
+  }
+
+  isDeepSeekConfigured(): boolean {
+    return Boolean(this.deepSeekApiKey);
   }
 
   get r2AccountId(): string {

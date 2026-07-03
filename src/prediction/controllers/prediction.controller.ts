@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Param } from '@nestjs/common';
 
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { PredictionService } from '../services/prediction.service';
@@ -11,5 +11,12 @@ export class PredictionController {
   @Get('prioritization')
   getPrioritization() {
     return this.predictionService.getPredictivePrioritization();
+  }
+
+  @Get('customers/:customerId/recommendation')
+  getCustomerRecommendation(@Param('customerId') customerId: string) {
+    return this.predictionService.getCustomerRetentionRecommendation(
+      customerId,
+    );
   }
 }

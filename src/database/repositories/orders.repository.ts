@@ -2,10 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
 
-import { CanonicalOrderRecord, DatasetCoverage } from '../../common/types/contracts';
+import {
+  CanonicalOrderRecord,
+  DatasetCoverage,
+} from '../../common/types/contracts';
 import { buildDatasetCoverageFromCounts } from '../../common/utils/coverage';
 import { OrderEntity } from '../entities/order.entity';
-import { mapOrderEntityToRecord, mapRecordToOrderEntity } from '../mappers/order.mapper';
+import {
+  mapOrderEntityToRecord,
+  mapRecordToOrderEntity,
+} from '../mappers/order.mapper';
 
 interface UpsertSummary {
   insertedRows: number;
@@ -25,6 +31,11 @@ export class OrdersRepository {
     return entities.map((entity) => mapOrderEntityToRecord(entity));
   }
 
+  async findByCustomerId(customerId: string): Promise<CanonicalOrderRecord[]> {
+    const entities = await this.orders.find({ where: { customerId } });
+    return entities.map((entity) => mapOrderEntityToRecord(entity));
+  }
+
   count(): Promise<number> {
     return this.orders.count();
   }
@@ -40,42 +51,45 @@ export class OrdersRepository {
 
   async getCoverage(): Promise<DatasetCoverage> {
     const total = await this.orders.count();
-    const [lateDeliveryEligible, financialImpactEligible, customerDeteriorationEligible] =
-      await Promise.all([
-        this.orders.count({
-          where: {
-            orderId: Not(IsNull()),
-            daysShippingReal: Not(IsNull()),
-            daysShipmentScheduled: Not(IsNull()),
-            shippingMode: Not(IsNull()),
-            orderRegion: Not(IsNull()),
-            lateDeliveryRisk: Not(IsNull()),
-          },
-        }),
-        this.orders.count({
-          where: {
-            orderId: Not(IsNull()),
-            sales: Not(IsNull()),
-            productPrice: Not(IsNull()),
-            orderItemDiscount: Not(IsNull()),
-            benefitPerOrder: Not(IsNull()),
-            orderProfitPerOrder: Not(IsNull()),
-            daysShipmentScheduled: Not(IsNull()),
-            shippingMode: Not(IsNull()),
-            orderRegion: Not(IsNull()),
-            market: Not(IsNull()),
-          },
-        }),
-        this.orders.count({
-          where: {
-            orderId: Not(IsNull()),
-            customerId: Not(IsNull()),
-            orderDate: Not(IsNull()),
-            customerSegment: Not(IsNull()),
-            lateDeliveryRisk: Not(IsNull()),
-          },
-        }),
-      ]);
+    const [
+      lateDeliveryEligible,
+      financialImpactEligible,
+      customerDeteriorationEligible,
+    ] = await Promise.all([
+      this.orders.count({
+        where: {
+          orderId: Not(IsNull()),
+          daysShippingReal: Not(IsNull()),
+          daysShipmentScheduled: Not(IsNull()),
+          shippingMode: Not(IsNull()),
+          orderRegion: Not(IsNull()),
+          lateDeliveryRisk: Not(IsNull()),
+        },
+      }),
+      this.orders.count({
+        where: {
+          orderId: Not(IsNull()),
+          sales: Not(IsNull()),
+          productPrice: Not(IsNull()),
+          orderItemDiscount: Not(IsNull()),
+          benefitPerOrder: Not(IsNull()),
+          orderProfitPerOrder: Not(IsNull()),
+          daysShipmentScheduled: Not(IsNull()),
+          shippingMode: Not(IsNull()),
+          orderRegion: Not(IsNull()),
+          market: Not(IsNull()),
+        },
+      }),
+      this.orders.count({
+        where: {
+          orderId: Not(IsNull()),
+          customerId: Not(IsNull()),
+          orderDate: Not(IsNull()),
+          customerSegment: Not(IsNull()),
+          lateDeliveryRisk: Not(IsNull()),
+        },
+      }),
+    ]);
 
     return buildDatasetCoverageFromCounts({
       total,
@@ -85,7 +99,10 @@ export class OrdersRepository {
     });
   }
 
-  async upsertMany(records: CanonicalOrderRecord[], uploadId: string): Promise<UpsertSummary> {
+  async upsertMany(
+    records: CanonicalOrderRecord[],
+    uploadId: string,
+  ): Promise<UpsertSummary> {
     const summary: UpsertSummary = {
       insertedRows: 0,
       updatedRows: 0,
@@ -97,7 +114,9 @@ export class OrdersRepository {
       const now = new Date().toISOString();
 
       for (const record of records) {
-        const existing = await repository.findOne({ where: { orderId: record.orderId } });
+        const existing = await repository.findOne({
+          where: { orderId: record.orderId },
+        });
         const entity = mapRecordToOrderEntity(record, uploadId, now, existing);
         await repository.save(entity);
 
